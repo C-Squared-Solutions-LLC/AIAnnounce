@@ -49,7 +49,7 @@ static class ConsoleInput
         {
             if (!Processes.IsAlive(expected.Pid, expected.ProcStart) || current() is not SessionView live || !SessionPause.Same(expected, live)) return false;
             var keys = strokes.ToList();
-            if (keys.Contains(Enter) && live.State is not (SessionState.Idle or SessionState.Asked)) return false;
+            if (keys.Contains(Enter) && !live.TakesPrompt) return false;
             if (keys.Contains(Ctrl('x')) && (live.Source != Cli.Claude || !live.Items.Any(i => i.Kind == ItemKind.Agent))) return false;
             return Send(expected.Pid, keys);
         }

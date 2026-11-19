@@ -276,11 +276,14 @@ sealed class SessionMonitor : IDisposable
                 statusText = "working";
                 break;
             default:
-                // older builds report e.g. "shell" while a ! command runs
+                // "shell": the turn ended with a background command still running (older builds
+                // also used it while a ! command ran)
                 state = SessionState.Busy;
                 statusText = e.Status;
                 break;
         }
+        // A foreground command we can see (a ! command) still holds the composer.
+        bool backgroundOnly = e.Status == "shell" && !items.Any(i => i.Kind == ItemKind.Shell);
 
         string? activity = null;
         DateTime activitySince = default;
@@ -315,6 +318,7 @@ sealed class SessionMonitor : IDisposable
             Cwd = e.Cwd,
             State = state,
             StatusText = statusText,
+            BackgroundOnly = backgroundOnly,
             Since = e.StatusSince,
             Attention = attention,
             AttentionKind = attentionKind,

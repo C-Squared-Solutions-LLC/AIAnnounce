@@ -75,7 +75,7 @@ sealed class SessionPause
             {
                 var live = current(target);
                 if (live == null || !Same(target, live) || !CanPause(live) || Find(target) != null) continue;
-                if (!await send(target, new[] { ConsoleInput.Escape }))
+                if (!live.BackgroundOnly && !await send(target, new[] { ConsoleInput.Escape }))
                 { Error = $"Could not pause {target.Title}."; continue; }
                 entries.Add(new Entry { Session = target, LastSent = DateTime.UtcNow });
                 Save(); // preserve each success even if the next terminal is unreachable
@@ -120,15 +120,17 @@ sealed class SessionPause
                     changed = true;
                     continue;
                 }
-                if (!entry.Notified && live.State is SessionState.Idle or SessionState.Asked)
+                if (!entry.Notified && live.TakesPrompt)
                 {
+                    // a background build or script left running is the agent's to stop; pressing Esc
+                    // at its idle composer would only wipe whatever you're typing there
                     bool ok = await send(entry.Session, Prompt(entry.Session.Source, PausePrompt));
                     entry.Notified = ok;
                     entry.Error = ok ? null : "Could not send the pause instruction.";
                     entry.LastSent = now;
                     changed = true;
                 }
-                else if (live.IsWorking)
+                else if (live.IsWorking && !live.BackgroundOnly)
                 {
                     bool ok = await send(entry.Session, new[] { ConsoleInput.Escape });
                     entry.Error = ok ? null : "Could not interrupt this session.";
@@ -156,7 +158,7 @@ sealed class SessionPause
                 if (!alive(entry.Session) || live != null && Identified(live) && !Same(entry.Session, live))
                 { entries.Remove(entry); Save(); continue; }
                 if (live == null || !Identified(live)) { entry.Error = "Session is temporarily unavailable; click Play to retry."; continue; }
-                if (live.State is not (SessionState.Idle or SessionState.Asked))
+                if (!live.TakesPrompt)
                 {
                     entry.Error = live.State == SessionState.Waiting
                         ? "Answer the pending prompt in this terminal, then click Play again."

@@ -46,10 +46,14 @@ sealed class SessionView
     public int ShellPid { get; init; }            // the shell it was started from, 0 if unknown
     public string? ShellExe { get; init; }
     public string? LatestVersion { get; init; }   // newest build installed, when newer than Version
+    // Claude's "shell" status: the turn is over and only a background command is still running.
+    // Shown as working, but the composer takes a prompt and Esc has nothing to interrupt.
+    public bool BackgroundOnly { get; init; }
 
     public bool NeedsUser => State is SessionState.Waiting or SessionState.Asked;
     public bool NeedsRestart => LatestVersion != null;
     public bool IsWorking => State == SessionState.Busy;
+    public bool TakesPrompt => State is SessionState.Idle or SessionState.Asked || BackgroundOnly;
     // only from a shell prompt we can type the resume command into, and never mid-turn
     public bool CanRestart => Source == Cli.Claude && State == SessionState.Idle && ShellPid != 0 && SessionControl.IsShell(ShellExe);
     public string Product => Source switch { Cli.Codex => "Codex", Cli.Agy => "Gemini (agy)", _ => "Claude Code" };

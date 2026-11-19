@@ -172,6 +172,29 @@ static class Tests
         agents.Entries[0].LastSent = DateTime.UtcNow.AddMinutes(-1);
         await agents.MaintainAsync();
         Check(agents.Entries[0].Notified && !sent.Last().Keys.Contains(ConsoleInput.Ctrl('k')), "No stop-agents chord is sent after agents are gone");
+
+        // Claude's "shell" status: the turn ended with only a background build running.
+        SessionView Building(int pid) => new()
+        {
+            Pid = pid, Source = Cli.Claude, State = SessionState.Busy, BackgroundOnly = true, ProcStart = 123, SessionId = $"s{pid}",
+            Title = $"Test {pid}", Cwd = "C:\\test", Project = "test", Since = DateTime.UtcNow,
+            Items = new() { new ItemView { Kind = ItemKind.BackgroundShell, Label = "build" } },
+        };
+        live.Clear();
+        live[6] = Building(6);
+        var shellOnly = new SessionPause(Current, Send, Path.Combine(dir, "shell.json"), Alive);
+        int beforeShell = sent.Count;
+        await shellOnly.PauseAsync(new[] { live[6] });
+        Check(shellOnly.Count == 1 && sent.Count == beforeShell, "A session only waiting on a background command is paused without Esc");
+        shellOnly.Entries[0].LastSent = DateTime.UtcNow.AddMinutes(-1);
+        await shellOnly.MaintainAsync();
+        Check(shellOnly.Entries[0].Notified && sent.Count == beforeShell + 1 && sent.Last().Keys.Contains(ConsoleInput.Enter),
+            "It gets the pause instruction right away instead of waiting for the command to end");
+        shellOnly.Entries[0].LastSent = DateTime.UtcNow.AddMinutes(-1);
+        await shellOnly.MaintainAsync();
+        Check(sent.Count == beforeShell + 1, "No Esc keeps hitting its composer while the command runs, so typing there isn't wiped");
+        await shellOnly.ResumeAsync();
+        Check(shellOnly.Count == 0 && sent.Last().Pid == 6 && sent.Last().Keys.Contains(ConsoleInput.Enter), "Play resumes it while the command is still running");
         await UsageChecks.Run(Check);
         await ClaudeUsageChecks.Run(Check);
         await ClaudeFeedChecks.Run(Check);
