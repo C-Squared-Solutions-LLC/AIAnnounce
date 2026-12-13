@@ -3,7 +3,7 @@
 [![build](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/actions/workflows/build.yml/badge.svg)](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Always-on-top Windows overlay listing every running Claude Code, Codex and agy (Antigravity CLI) session: what each one is doing, which agents and shells it has going, and a ✋ when one needs you. It shows on every virtual desktop. GPU memory sits in the header.
+Always-on-top Windows overlay listing every running Claude Code, Codex and agy (Antigravity CLI) session: what each one is doing, which agents and shells it has going, and a ✋ when one needs you. It shows on every virtual desktop. CPU, RAM and GPU memory sit in the header.
 
 Windows 10/11 only. Unofficial; not affiliated with Anthropic, OpenAI or Google. It watches the CLIs you already run (`claude`, `codex`, `agy`), so install and sign in to those yourself.
 
@@ -40,7 +40,7 @@ Unzip somewhere permanent before pinning it or turning on Start with Windows: bo
 - **Shells.** Foreground Bash/PowerShell commands, background shells (`run_in_background`, or a command auto-backgrounded after its timeout), long-running watcher loops.
 - **✋ Needs you.** Amber row, pulsing hand, and a toast when a session is blocked on you: permission prompt (shows the command or file), `AskUserQuestion` (shows the question), plan approval, MCP input. Also when Claude ended its last reply with a question.
 - **✔ Finished.** A toast when a working session settles idle, so you know its turn is done: "✔ Docs site finished", with how long it worked. Click it to jump to that terminal. The toast is silent by default; turn on **Play a sound** under **When a session finishes** for a short two-note chime that's distinct from the needs-you sound. Brief wake-ups don't count, a turn that ends on a question gets the needs-you alert instead, and sessions you paused or stopped from the overlay aren't announced.
-- **VRAM.** Used/total for the first NVIDIA GPU via NVML, with a bar. Hover the header for load %.
+- **CPU, RAM, VRAM.** A strip under the title: whole-machine CPU load, RAM used/total, and used/total VRAM for the first NVIDIA GPU (via NVML), each with a bar that turns amber past 70% and red past 90%. Hover the header for exact MiB and GPU load %. No NVIDIA GPU, no VRAM cell.
 - **Plan usage.** Separate Claude, Codex, and Gemini (agy) rows show session and weekly quotas **used**, with reset countdowns. agy usage comes exclusively from Gemini model quotas; Claude/GPT, non-Gemini, and shared account totals are excluded. Claude's row adds a model-specific weekly limit, such as Fable's, when your plan has one: Session, Week and Fable wk side by side on 5-hour plans, Week and Fable wk on plans without a 5-hour window. Bars turn yellow at 70% and red at 90%. Hover for the source, freshness, exact reset times, and any further model limits; click to refresh. A dash means the window is not reported or its data is unavailable. Weekly-only Codex plans do not invent a session limit. Passed resets are marked until fresh data arrives.
 - **Taskbar button.** A pinnable, provider-neutral network icon, also used in the tray and header. Its progress bar is the usage limit closest to running out, it gets a ✋ badge while a session needs you, and hovering it shows the overlay as the thumbnail. Clicking it shows or hides the overlay.
 

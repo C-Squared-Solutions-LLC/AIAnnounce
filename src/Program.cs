@@ -314,6 +314,7 @@ static class Program
                 Since = now.AddMinutes(-37),
             },
         };
-        return new Snapshot(sessions, new[] { new GpuSample("RTX 4080", 4357UL << 20, 16376UL << 20, 15) }, now);
+        return new Snapshot(sessions, new[] { new GpuSample("RTX 4080", 4357UL << 20, 16376UL << 20, 15) }, now,
+            new SystemSample(23, 19UL << 30, 64UL << 30));
     }
 }

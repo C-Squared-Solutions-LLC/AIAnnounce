@@ -20,6 +20,7 @@ sealed class SessionMonitor : IDisposable
     readonly Dictionary<string, TranscriptTracker> trackers = new();
     readonly Dictionary<(int Pid, long Created), ShellProc?> shellCache = new();
     readonly GpuMonitor gpu = new();
+    readonly SystemLoad system = new();
     readonly AutoResetEvent wake = new(false);
     readonly FileSystemWatcher? watcher;
     Dictionary<int, List<ProcEntry>> children = new();
@@ -156,7 +157,7 @@ sealed class SessionMonitor : IDisposable
         // a broken Codex or agy read mustn't cost the Claude rows their update
         Guarded("codex", () => views.AddRange(codex.Build(now)));
         Guarded("agy", () => views.AddRange(agy.Build(now)));
-        return latest = new Snapshot(views, gpu.Sample(), now);
+        return latest = new Snapshot(views, gpu.Sample(), now, system.Sample(now));
     }
 
     void Guarded(string what, Action action)

@@ -10,6 +10,7 @@ enum Cli { Claude, Codex, Agy }
 enum ItemKind { Agent, Shell, BackgroundShell }
 
 sealed record GpuSample(string Name, ulong Used, ulong Total, uint Utilization);
+sealed record SystemSample(double? Cpu, ulong MemoryUsed, ulong MemoryTotal);
 
 sealed class ItemView
 {
@@ -66,14 +67,16 @@ sealed class Snapshot
 {
     public static readonly Snapshot Empty = new(Array.Empty<SessionView>(), Array.Empty<GpuSample>(), DateTime.UtcNow);
 
-    public Snapshot(IReadOnlyList<SessionView> sessions, IReadOnlyList<GpuSample> gpus, DateTime at)
+    public Snapshot(IReadOnlyList<SessionView> sessions, IReadOnlyList<GpuSample> gpus, DateTime at, SystemSample? system = null)
     {
         Sessions = sessions;
         Gpus = gpus;
         At = at;
+        System = system;
     }
 
     public IReadOnlyList<SessionView> Sessions { get; }
     public IReadOnlyList<GpuSample> Gpus { get; }
+    public SystemSample? System { get; }
     public DateTime At { get; }
 }

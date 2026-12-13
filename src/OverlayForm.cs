@@ -77,7 +77,7 @@ sealed class OverlayForm : Form
     sealed record Row(RowKind Kind, Rectangle Bounds, SessionView? Session = null, ItemView? Item = null, string? Text = null, UsageInfo? Usage = null);
 
     const int WidthDip = 460;
-    const int HeaderDip = 34, UsageDip = 30, LimitDip = 42, SessionDip = 26, LineDip = 20, FooterDip = 22;
+    const int HeaderDip = 34, MachineDip = 18, UsageDip = 30, LimitDip = 42, SessionDip = 26, LineDip = 20, FooterDip = 22;
 
     // Claude Code's own spinner frames
     static readonly string[] Spinner = { "·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢" };
@@ -488,8 +488,8 @@ sealed class OverlayForm : Form
     {
         into.Clear();
         int width = Px(WidthDip);
-        into.Add(new Row(RowKind.Header, new Rectangle(0, 0, width, Px(HeaderDip))));
-        int y = Px(HeaderDip);
+        int y = Px(HeaderDip) + (HasMachine ? Px(MachineDip) : 0);
+        into.Add(new Row(RowKind.Header, new Rectangle(0, 0, width, y)));
         int Finish()
         {
             into.Add(new Row(RowKind.Footer, new Rectangle(0, y, width, Px(FooterDip))));
@@ -755,9 +755,44 @@ sealed class OverlayForm : Form
         return $"{(int)t.TotalDays}d {t.Hours}h";
     }
 
+    // The machine strip under the title line: CPU, RAM and the first GPU's memory, one cell each.
+    bool HasMachine => snapshot.System != null || snapshot.Gpus.Count > 0;
+
+    void PaintMachine(Graphics g, Rectangle r)
+    {
+        const double GiB = 1073741824.0;
+        var metrics = new List<(string Label, string Value, float Fraction)>();
+        if (snapshot.System is { } sys)
+        {
+            metrics.Add(("CPU", sys.Cpu is double cpu ? $"{cpu:0}%" : "–", (float)((sys.Cpu ?? 0) / 100)));
+            if (sys.MemoryTotal > 0)
+                metrics.Add(("RAM", $"{sys.MemoryUsed / GiB:0.0}/{sys.MemoryTotal / GiB:0} GB", (float)sys.MemoryUsed / sys.MemoryTotal));
+        }
+        if (snapshot.Gpus.Count > 0 && snapshot.Gpus[0] is var gpu)
+            metrics.Add(("GPU", $"{gpu.Used / GiB:0.0}/{gpu.Total / GiB:0} GB", gpu.Total > 0 ? (float)gpu.Used / gpu.Total : 0f));
+        if (metrics.Count == 0) return;
+        Color labelColor = LimitHit ? Palette.Soft : Palette.Faint;
+        int left = r.Left + Px(12), cell = (r.Right - Px(10) - left) / metrics.Count;
+        for (int i = 0; i < metrics.Count; i++)
+        {
+            var (label, value, fraction) = metrics[i];
+            var c = new Rectangle(left + i * cell, r.Top, cell - Px(12), r.Height);
+            int lw = Measure(label, fonts.Tag), vw = Measure(value, fonts.Small);
+            Draw(g, label, fonts.Tag, new Rectangle(c.Left, c.Top, lw + 1, c.Height), labelColor);
+            Draw(g, value, fonts.Small, new Rectangle(c.Right - vw, c.Top, vw + 1, c.Height), Palette.Dim);
+            var bar = new Rectangle(c.Left + lw + Px(6), c.Top + c.Height / 2 - Px(2), c.Right - vw - Px(6) - (c.Left + lw + Px(6)), Px(5));
+            if (bar.Width >= Px(12)) Bar(g, bar, fraction);
+        }
+    }
+
     void PaintHeader(Graphics g, Rectangle r)
     {
         Fill(g, r, LimitHit ? Palette.LimitHeader : Palette.Header);
+        if (r.Height > Px(HeaderDip))
+        {
+            PaintMachine(g, new Rectangle(r.Left, r.Top + Px(HeaderDip) - Px(4), r.Width, r.Height - Px(HeaderDip)));
+            r = new Rectangle(r.Left, r.Top, r.Width, Px(HeaderDip));
+        }
         int alerts = snapshot.Sessions.Count(IsAlert);
         int busy = snapshot.Sessions.Count(s => s.IsWorking && !IsPaused(s));
         BrandIcons.DrawApp(g, new Rectangle(r.Left + Px(9), r.Top + Px(6), Px(22), Px(22)));
@@ -813,22 +848,6 @@ sealed class OverlayForm : Form
             Fill(g, new Rectangle(stopButton.Left + Px(7), stopButton.Top + (stopButton.Height - Px(8)) / 2, Px(8), Px(8)), Color.White);
             if (label.Length > 0) Draw(g, label, fonts.Tag, new Rectangle(stopButton.Left + Px(20), stopButton.Top, width - Px(22), stopButton.Height), Color.White);
             right = stopButton.Left - Px(8);
-        }
-        if (snapshot.Gpus.Count > 0)
-        {
-            var gpu = snapshot.Gpus[0];
-            string text = $"{gpu.Used / 1073741824.0:0.0}/{gpu.Total / 1073741824.0:0} GB";
-            int w = Measure(text, fonts.Small);
-            if (right - x > w + Px(48))
-            {
-                Draw(g, text, fonts.Small, new Rectangle(right - w, r.Top, w + 1, r.Height), Palette.Dim);
-                right -= w + Px(6);
-                if (right - x > Px(65))
-                {
-                    Bar(g, new Rectangle(right - Px(30), r.Top + r.Height / 2 - Px(3), Px(30), Px(6)), gpu.Total > 0 ? (float)gpu.Used / gpu.Total : 0f);
-                    right -= Px(36);
-                }
-            }
         }
         string counts = play ? $"{PausedCount} paused" : busy > 0 ? $"{busy}/{snapshot.Sessions.Count}" : $"{snapshot.Sessions.Count} sessions";
         if (right - x > Px(24)) Draw(g, counts, fonts.Small, new Rectangle(x, r.Top, right - x, r.Height), play ? Palette.Shell : Palette.Dim);
@@ -1158,7 +1177,11 @@ sealed class OverlayForm : Form
         switch (row.Kind)
         {
             case RowKind.Header:
-                var lines = snapshot.Gpus.Select(g => $"{g.Name}: {g.Used >> 20:N0} / {g.Total >> 20:N0} MiB VRAM · {g.Utilization}% load").ToList();
+                var lines = new List<string>();
+                if (snapshot.System is { } machine)
+                    lines.Add($"CPU {(machine.Cpu is double load ? $"{load:0}%" : "–")} · RAM {machine.MemoryUsed >> 20:N0} / {machine.MemoryTotal >> 20:N0} MiB" +
+                              (machine.MemoryTotal > 0 ? $" ({100.0 * machine.MemoryUsed / machine.MemoryTotal:0}%)" : ""));
+                lines.AddRange(snapshot.Gpus.Select(g => $"{g.Name}: {g.Used >> 20:N0} / {g.Total >> 20:N0} MiB VRAM · {g.Utilization}% load"));
                 lines.Add("Drag to move · double-click to collapse · right-click for options");
                 return string.Join("\n", lines);
             case RowKind.Session or RowKind.Attention or RowKind.Activity:

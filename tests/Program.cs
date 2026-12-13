@@ -195,6 +195,10 @@ static class Tests
         Check(sent.Count == beforeShell + 1, "No Esc keeps hitting its composer while the command runs, so typing there isn't wiped");
         await shellOnly.ResumeAsync();
         Check(shellOnly.Count == 0 && sent.Last().Pid == 6 && sent.Last().Keys.Contains(ConsoleInput.Enter), "Play resumes it while the command is still running");
+        Check(SystemLoad.Busy(100, 1000, 175, 1100) == 25 && SystemLoad.Busy(100, 1000, 100, 1000) == null,
+            "CPU is the busy share of the time between two samples, and no time passing gives no reading");
+        Check(new SystemLoad().Sample(DateTime.UtcNow) is { Cpu: null, MemoryTotal: > 0 } first && first.MemoryUsed <= first.MemoryTotal,
+            "Memory reads on the first sample; CPU waits for a second one to compare against");
         await UsageChecks.Run(Check);
         await ClaudeUsageChecks.Run(Check);
         await ClaudeFeedChecks.Run(Check);
