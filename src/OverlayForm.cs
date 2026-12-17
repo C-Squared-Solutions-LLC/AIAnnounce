@@ -388,7 +388,7 @@ sealed class OverlayForm : Form
             if (!announced.Add(key) || firstSnapshot) continue;
             flashUntil = DateTime.UtcNow.AddSeconds(4);
             // no toast for the session you're already looking at
-            bool watching = TerminalFocus.IsForeground(sv.TabTitles);
+            bool watching = TerminalFocus.IsForeground(sv.Pid, sv.TabTitles);
             Log.Write($"alert: {sv.Title} [{sv.AttentionKind}] {sv.Attention} " +
                       (watching ? "(terminal focused, no toast)" : settings.Notifications ? "(toast)" : "(toasts off)"));
             if (!settings.Notifications || watching) continue;
@@ -414,7 +414,7 @@ sealed class OverlayForm : Form
         {
             // you stopped it from here; announcing that back would be noise
             if (IsPaused(sv) || quietUntil.ContainsKey(sv.Pid)) continue;
-            bool watching = TerminalFocus.IsForeground(sv.TabTitles);
+            bool watching = TerminalFocus.IsForeground(sv.Pid, sv.TabTitles);
             Log.Write($"finished: {sv.Title} after {Ago(worked)} " + (watching ? "(terminal focused, no toast)"
                 : !settings.FinishedNotify ? "(toasts off)" : settings.FinishedSound ? "(toast, chime)" : "(silent toast)"));
             if (!settings.FinishedNotify || watching || tray == null) continue;

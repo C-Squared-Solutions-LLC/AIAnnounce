@@ -155,7 +155,7 @@ A poll costs ~2 ms. The expensive part is the process snapshot (~17 ms with ~900
 ## Notes
 
 - Windows holds back toasts while a fullscreen app or Do Not Disturb is active; they land silently in the Notification Center. The overlay still flags the session. Turn on **Play a sound** for an audible cue.
-- Tab switching is Windows Terminal specific. Other hosts (VS Code, conhost) get their window raised.
+- Tab switching works in Windows Terminal and in Aalixer Terminal Manager (which selects its own tab when asked over its focus pipe). Other hosts (VS Code, conhost) get their window raised.
 - `CLAUDE_CONFIG_DIR` is honored; `--claude-dir <path>` overrides it.
 
 ## Build from source
@@ -165,6 +165,7 @@ Needs the .NET 8 SDK or newer and nothing else; the installer's WiX toolset come
 ```powershell
 .\build.ps1            # -> dist\AIAnnounce.exe (framework-dependent; close the app first)
 .\build.ps1 -Release   # -> artifacts\: the MSI and both zips, as CI builds them
+.\publish.bat          # -> publish\AIAnnounce.exe: closes the running overlay, builds, relaunches (/y, /nolaunch)
 ```
 
 A release is cut by pushing a version tag: `git tag v1.2.7 && git push origin v1.2.7`. Tags must be `vX.Y.Z`, the only form an MSI version takes. CI runs the checks, builds, and attaches the MSI and zips to the release.

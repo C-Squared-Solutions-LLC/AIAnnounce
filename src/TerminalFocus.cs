@@ -22,9 +22,10 @@ static class TerminalFocus
         });
     }
 
-    // The terminal window title is the active tab's title.
-    public static bool IsForeground(IReadOnlyList<string> titles)
+    // The terminal window title is the active tab's title. Terminal Manager answers for its own tabs.
+    public static bool IsForeground(int pid, IReadOnlyList<string> titles)
     {
+        if (TerminalManagerFocus.IsForeground(pid) is bool managed) return managed;
         IntPtr fg = Native.GetForegroundWindow();
         if (fg == IntPtr.Zero || Native.ClassName(fg) != TerminalClass) return false;
         string shown = Native.WindowText(fg);
@@ -43,6 +44,15 @@ static class TerminalFocus
 
     static void FocusCore(int pid, IReadOnlyList<string> titles)
     {
+        // Terminal Manager selects the tab itself; anything else it can't help with falls through.
+        IntPtr managed = TerminalManagerFocus.Focus(pid);
+        if (managed != IntPtr.Zero)
+        {
+            BringToFront(managed);
+            Log.Write($"focus {pid}: hwnd {managed:X}, tab selected by terminal manager");
+            return;
+        }
+
         IntPtr window = ConsoleHost(pid);
         bool selected = false;
         if (titles.Count > 0 && (window == IntPtr.Zero || Native.ClassName(window) == TerminalClass))
@@ -58,7 +68,11 @@ static class TerminalFocus
         }
         if (!selected && window != IntPtr.Zero && Native.ClassName(window) == TerminalClass)
             selected = SelectByMarker(window, pid);
-        if (window == IntPtr.Zero) window = AncestorWindow(pid);
+        // A host that drives its own ConPTY without reparenting it (Terminal Manager before its focus
+        // pipe) leaves the stub ownerless and hidden; activating that does nothing, so use the window of
+        // the process that started the session instead.
+        if (window == IntPtr.Zero || (!selected && !Native.IsWindowVisible(window) && Native.ClassName(window) != TerminalClass))
+            window = AncestorWindow(pid);
         if (window == IntPtr.Zero)
         {
             Log.Write($"focus {pid}: no window found");
