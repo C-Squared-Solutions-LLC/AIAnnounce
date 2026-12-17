@@ -3,7 +3,7 @@ REM ============================================================
 REM  publish.bat - build AI Announce as a single small exe:
 REM
 REM    publish\AIAnnounce.exe   framework-dependent: ONE file, needs the
-REM        .NET 8 Desktop Runtime (x64) or newer on the machine. After the
+REM        .NET 11 Desktop Runtime (x64) or newer on the machine. After the
 REM        build, publish\ is swept so only the exe remains.
 REM
 REM  The local counterpart of Terminal Manager's publish.bat. For the
@@ -94,7 +94,7 @@ for /d %%D in ("%~dp0%OUTDIR%\*") do rmdir /s /q "%%D" >nul 2>&1
 
 echo.
 echo === Build succeeded ===
-echo   %~dp0%OUTDIR%\AIAnnounce.exe   (needs .NET 8 Desktop Runtime x64 or newer)
+echo   %~dp0%OUTDIR%\AIAnnounce.exe   (needs .NET 11 Desktop Runtime x64 or newer)
 echo.
 
 set "EXE=%~dp0%OUTDIR%\AIAnnounce.exe"
@@ -111,7 +111,12 @@ ping -n 2 127.0.0.1 >nul
 echo Launching %EXE% ...
 REM ShellExecute, not "start": start hands this script's std handles to the
 REM GUI, and a scripted caller would never see the script finish.
-powershell -NoProfile -Command "Start-Process -FilePath '%EXE%'"
+REM After endlocal, on the same line (%EXE% is expanded before it runs): the app
+REM must not inherit this script's variables. MSBuild reads the environment as
+REM properties, so an OUTDIR=publish left in it would send every dotnet build
+REM run from a shell the app starts into a publish\ folder.
+endlocal & powershell -NoProfile -Command "Start-Process -FilePath '%EXE%'"
+exit /b 0
 
 :done
 endlocal

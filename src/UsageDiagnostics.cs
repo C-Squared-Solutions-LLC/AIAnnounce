@@ -49,8 +49,8 @@ static class UsageDiagnostics
     }
 }
 
-// A WinExe started from a shell has no stdout unless it attaches to that shell's console, and .NET 8
-// throws if you set Console.OutputEncoding without one (the self-contained build runs on 8). Keep a
+// A WinExe started from a shell has no stdout unless it attaches to that shell's console, and .NET
+// throws if you set Console.OutputEncoding without one. Keep a
 // redirected pipe as it is, attach otherwise, never allocate a console, and write UTF-8 either way
 // without touching the console's code page.
 static class ConsoleOut
