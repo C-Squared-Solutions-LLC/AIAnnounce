@@ -177,7 +177,7 @@ sealed class OverlayForm : Form
             BuildTrayMenu(items);
             e.Cancel = false;
         };
-        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) SetOverlayVisible(!Visible); };
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleOverlay(); };
         tray.BalloonTipClicked += (_, _) => { if (toastSession != null) TerminalFocus.Focus(toastSession.Pid, toastSession.TabTitles); };
 
         monitor = new SessionMonitor(claudeDir);
@@ -343,7 +343,7 @@ sealed class OverlayForm : Form
     {
         if (on && taskbarButton == null)
         {
-            taskbarButton = new TaskbarButton(idleIcon ?? SystemIcons.Application, () => SetOverlayVisible(!Visible), RenderThumbnail);
+            taskbarButton = new TaskbarButton(idleIcon ?? SystemIcons.Application, ToggleOverlay, RenderThumbnail);
             taskbarButton.FormClosed += (_, _) =>
             {
                 // "Close window" on the taskbar button quits the app; turning the button off just drops it
@@ -1351,7 +1351,7 @@ sealed class OverlayForm : Form
         }
         if (items.Count > 0) items.Add(new ToolStripSeparator());
         AddActionItems(items);
-        items.Add(Visible ? "Hide overlay" : "Show overlay", null, (_, _) => SetOverlayVisible(!Visible));
+        items.Add(!Visible ? "Show overlay" : IsOnScreen() ? "Hide overlay" : "Bring overlay on screen", null, (_, _) => ToggleOverlay());
         AddSettingsItems(items);
         items.Add(new ToolStripSeparator());
         items.Add("Exit", null, (_, _) => Close());
@@ -1570,12 +1570,54 @@ sealed class OverlayForm : Form
             Invalidate();
         }) { Checked = on, Enabled = enabled };
 
+    // Tray click, taskbar button, tray menu: show or hide, except that an overlay left off screen (a
+    // monitor unplugged, a resolution change, a dock or RDP session with fewer screens) is brought
+    // back rather than hidden, since hiding what you can't see is never what the click was for.
+    void ToggleOverlay()
+    {
+        if (Visible && !IsOnScreen())
+        {
+            BringOnScreen();
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            return;
+        }
+        SetOverlayVisible(!Visible);
+    }
+
+    // Enough of the header shows on some screen to see it and drag it: the same test as the saved
+    // position at startup, on the live bounds.
+    bool IsOnScreen()
+    {
+        var header = new Rectangle(Left, Top, Width, Math.Min(Height, Px(HeaderDip)));
+        return Screen.AllScreens.Any(sc =>
+        {
+            var seen = Rectangle.Intersect(header, sc.WorkingArea);
+            return seen.Width >= Math.Min(Width, Px(60)) && seen.Height >= Math.Min(header.Height, Px(12));
+        });
+    }
+
+    // Onto the nearest screen, as close to where it was as fits; remembered like a drag.
+    void BringOnScreen()
+    {
+        if (IsOnScreen()) return;
+        var wa = Screen.FromRectangle(Bounds).WorkingArea;
+        int margin = Px(8);
+        int x = Math.Max(wa.Left + margin, Math.Min(Left, wa.Right - Width - margin));
+        int y = Math.Max(wa.Top + margin, Math.Min(Top, wa.Bottom - Height - margin));
+        Location = new Point(x, y);
+        Log.Write($"overlay was off screen; moved to {x},{y} on {wa}");
+        settings.X = x;
+        settings.Y = y;
+        settings.Save();
+    }
+
     void SetOverlayVisible(bool visible)
     {
         settings.Hidden = !visible;
         settings.Save();
         if (visible)
         {
+            BringOnScreen();
             Show();
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             Apply(snapshot);
