@@ -29,6 +29,7 @@ static class Tests
     [STAThread]
     static async Task<int> Main(string[] args)
     {
+        if (args.Length >= 1 && args[0] == "--remote-demo") return await RemoteDemo.Run(args.Skip(1).ToArray());
         if (args.Contains("--menu-test-window")) { TopmostMenuChecks.RunOtherApplication(); return 0; }
         if (args.Length == 3 && args[0] == "--feed-test") return AgyUsageFeed.Receive(new AgyUsageFeed(args[1], args[2]));
         try { await Run(); return 0; }
@@ -206,6 +207,7 @@ static class Tests
         TopmostMenuChecks.Run(Check);
         FinishChecks.Run(Check);
         LimitGuardChecks.Run(Check);
+        await RemoteChecks.Run(Check);
         Console.WriteLine($"PASS: {checks} checks (quota schemas, credentials, diagnostics, menu z-order, pause/resume, persistence, identity, races, finish alerts, limit pauses and the Claude status-line feed)");
     }
 }

@@ -70,7 +70,7 @@ sealed class OverlayFonts : IDisposable
     }
 }
 
-sealed class OverlayForm : Form
+sealed partial class OverlayForm : Form
 {
     enum RowKind { Header, Usage, Limit, Session, Attention, Activity, Item, Summary, Notice, Empty, Footer }
 
@@ -185,12 +185,13 @@ sealed class OverlayForm : Form
         pause = new SessionPause(Current,
             (target, keys) => System.Threading.Tasks.Task.Run(() => ConsoleInput.SendSession(target, () => Current(target), keys)),
             Path.Combine(Settings.Dir, "paused-sessions.json"));
-        pause.Changed += () => { LayoutRows(); Invalidate(); UpdateTray(); UpdateTaskbar(); };
+        pause.Changed += () => { LayoutRows(); Invalidate(); UpdateTray(); UpdateTaskbar(); PublishRemote(); };
         monitor.Updated += s => Post(() => Apply(s));
         usageMonitor = new UsageMonitor(claudeDir);
         claudeFeed = new ClaudeUsageFeed(claudeDir);
         // a refresh already in flight when Plan usage was switched off must not bring the strip back
         usageMonitor.Updated += u => Post(() => { if (settings.PlanUsage) ApplyUsage(u); });
+        InitRemote(claudeDir);
 
         animation.Tick += (_, _) => InvalidateAnimated();
         housekeeping.Tick += (_, _) => Housekeeping();
@@ -236,6 +237,7 @@ sealed class OverlayForm : Form
         housekeeping.Start();
         if (settings.TaskbarButton) SetTaskbarButton(true);
         if (settings.Hidden) BeginInvoke(new Action(Hide));
+        if (settings.RemoteAccess) StartRemote();
     }
 
     // Worker threads report in here; drop the update if the window is already gone.
@@ -258,6 +260,7 @@ sealed class OverlayForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         housekeeping.Stop();
+        StopRemote();
         animation.Stop();
         hoverDelay.Stop();
         showWait?.Unregister(null);
@@ -300,6 +303,7 @@ sealed class OverlayForm : Form
         animation.Enabled = Visible && (pulsing || s.Sessions.Any(x => x.State == SessionState.Busy));
         UpdateTray();
         UpdateTaskbar();
+        PublishRemote();
     }
 
     void ApplyUsage(IReadOnlyList<UsageInfo> u)
@@ -311,6 +315,7 @@ sealed class OverlayForm : Form
         Invalidate();
         UpdateTray();
         UpdateTaskbar();
+        PublishRemote();
     }
 
     // The limit that binds first: the session window, unless a weekly one is further along.
@@ -414,6 +419,8 @@ sealed class OverlayForm : Form
         {
             // you stopped it from here; announcing that back would be noise
             if (IsPaused(sv) || quietUntil.ContainsKey(sv.Pid)) continue;
+            RemoteEvent("finished", sv, $"✔ {sv.Title} finished", JoinParts(sv.Product, $"worked {Ago(worked)}"),
+                new System.Text.Json.Nodes.JsonObject { ["workedSeconds"] = (int)worked.TotalSeconds });
             bool watching = TerminalFocus.IsForeground(sv.TabTitles);
             Log.Write($"finished: {sv.Title} after {Ago(worked)} " + (watching ? "(terminal focused, no toast)"
                 : !settings.FinishedNotify ? "(toasts off)" : settings.FinishedSound ? "(toast, chime)" : "(silent toast)"));
@@ -450,6 +457,7 @@ sealed class OverlayForm : Form
         // The taskbar button belongs to whichever desktop its window is on, so carry it along
         // when you switch. The overlay is a tool window and isn't tied to a desktop to begin with.
         if (taskbarButton is { IsDisposed: false, Disposing: false, IsHandleCreated: true }) KeepOnCurrentDesktop(taskbarButton.Handle);
+        RemoteTick();
         if (!Visible) return;
         KeepOnCurrentDesktop(Handle);
         if (ticks % 5 == 0)
@@ -1410,6 +1418,7 @@ sealed class OverlayForm : Form
                 details.ShowDialog(this);
             });
         }
+        items.Add(RemoteMenu());
         items.Add("Reset position", null, (_, _) =>
         {
             settings.X = settings.Y = null;
@@ -1502,6 +1511,8 @@ sealed class OverlayForm : Form
             int count = snapshot.Sessions.Count(s => s.Source == t.Provider && SessionPause.CanPause(s) && !IsPaused(s));
             Log.Write($"limit hit: {t.ProviderName} {t.Label} at {t.Percent:0}% (pause at {t.Threshold}%), pausing {count}");
             limitPausePending.Add(t.Provider);
+            RemoteEvent("limit", null, $"⛔ {t.ProviderName} {t.Label} hit {t.Percent:0}%",
+                count > 0 ? $"Paused {count} {t.ProviderName} session{(count == 1 ? "" : "s")}. Switch accounts, then press Play." : "No sessions were working.");
             tray?.ShowBalloonTip(10000, ToolText.Clip($"⛔ {t.ProviderName} {t.Label} hit {t.Percent:0}%", 63),
                 count > 0 ? $"Paused {count} {t.ProviderName} session{(count == 1 ? "" : "s")}. Switch accounts, then press Play to resume."
                           : $"No {t.ProviderName} sessions were working. Switch accounts before starting more.", ToolTipIcon.None);
@@ -1543,6 +1554,7 @@ sealed class OverlayForm : Form
         Invalidate();
         UpdateTray();
         UpdateTaskbar();
+        PublishRemote();
     }
 
     // Off means no login tokens are read and no quota requests are sent; the strip and the taskbar
@@ -1568,6 +1580,7 @@ sealed class OverlayForm : Form
             settings.Save();
             LayoutRows();
             Invalidate();
+            PublishRemote();
         }) { Checked = on, Enabled = enabled };
 
     void SetOverlayVisible(bool visible)
