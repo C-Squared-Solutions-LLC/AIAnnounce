@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">AI Announce</string>
+    <string name="widget_name">AI Announce status</string>
+    <string name="widget_description">Who needs you, what\'s working, and plan usage. Pause or play from the home screen.</string>
+</resources>

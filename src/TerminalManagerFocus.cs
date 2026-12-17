@@ -55,9 +55,10 @@ static class TerminalManagerFocus
         IntPtr fg = Native.GetForegroundWindow();
         if (fg == IntPtr.Zero) return null;
         Native.GetWindowThreadProcessId(fg, out uint fgPid);
-        var procs = Processes.Snapshot();
-        if (!procs.TryGetValue((int)fgPid, out var owner) || !string.Equals(owner.Exe, Exe, StringComparison.OrdinalIgnoreCase))
+        // One cheap image-name query first: a full process snapshot only when Terminal Manager has the foreground.
+        if (!string.Equals(Path.GetFileName(Processes.ImagePath((int)fgPid)), Exe, StringComparison.OrdinalIgnoreCase))
             return null;
+        var procs = Processes.Snapshot();
         if (Find(pid, procs) is not { } found || found.Host != fgPid) return null;
         var (host, chain) = found;
         string? reply = Send(host, "active " + string.Join(' ', chain));

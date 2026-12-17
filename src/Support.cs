@@ -110,9 +110,19 @@ sealed class Settings
     public Dictionary<string, int> PauseAt { get; set; } = new();
     // limits that tripped and haven't dropped back below; true once you dismissed the red banner
     public Dictionary<string, bool> LimitTrips { get; set; } = new();
+    // Paired phones can reach the overlay over TLS on this port. Off until you turn it on.
+    public bool RemoteAccess { get; set; }
+    public int RemotePort { get; set; } = 47861;
+    // Off: only the local network and Tailscale get in, even if a router forwards the port.
+    public bool RemoteInternet { get; set; }
+    // A DNS name or address the router forwards to this PC, added to the pairing code.
+    public string? RemotePublicHost { get; set; }
 
+    // AIANNOUNCE_DATA_DIR moves settings, the log and caches elsewhere; the tests use it so they never
+    // touch the real ones.
     public static string Dir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIAnnounce");
+        Environment.GetEnvironmentVariable("AIANNOUNCE_DATA_DIR") is { Length: > 0 } dir ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIAnnounce");
 
     static string FilePath => Path.Combine(Dir, "settings.json");
 

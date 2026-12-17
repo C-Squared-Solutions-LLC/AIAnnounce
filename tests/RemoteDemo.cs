@@ -1,0 +1,169 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AIAnnounce;
+using AIAnnounce.Remote;
+
+// A pretend PC for trying the phone app: `AIAnnounce.Tests --remote-demo <dir> [port]`.
+// Listens on loopback only (an Android emulator reaches it at 10.0.2.2) with a throwaway
+// certificate, serves made-up sessions, and writes the pairing link to <dir>/link.txt.
+static class RemoteDemo
+{
+    public static async Task<int> Run(string[] args)
+    {
+        string dir = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "aiannounce-remote-demo"));
+        int port = args.Length > 1 && int.TryParse(args[1], out int p) ? p : RemoteServer.DefaultPort;
+        Directory.CreateDirectory(dir);
+
+        using var cert = RemoteCert.CreateEphemeral();
+        var devices = new RemoteDevices(Path.Combine(dir, "devices.json"));
+        string repo = AppContext.BaseDirectory;
+        while (repo.Length > 3 && !File.Exists(Path.Combine(repo, "AIAnnounce.csproj"))) repo = Path.GetDirectoryName(repo)!;
+        string image = Path.Combine(dir, "overlay.png");
+        File.Copy(Path.Combine(repo, "docs", "overlay.png"), image, true);
+        string video = Path.Combine(dir, "clip.mp4");
+        string transcript = Path.Combine(dir, "chat.jsonl");
+        var lines = new List<string>();
+        var at = DateTime.UtcNow.AddMinutes(-30);
+        for (int i = 0; i < 80; i++)
+        {
+            lines.Add(Line(new { type = "user", timestamp = at.AddSeconds(i * 20).ToString("o"), message = new { content = $"Step {i}: tidy the next module" } }));
+            lines.Add(Line(new { type = "assistant", timestamp = at.AddSeconds(i * 20 + 5).ToString("o"), message = new { content = new object[] { new { type = "text", text = $"Module {i} is tidy. Tests pass." } } } }));
+        }
+        lines.Add(Line(new { type = "user", timestamp = DateTime.UtcNow.AddMinutes(-2).ToString("o"), message = new { content = "Render the overlay and show me" } }));
+        lines.Add(Line(new
+        {
+            type = "assistant", timestamp = DateTime.UtcNow.AddMinutes(-1).ToString("o"),
+            message = new
+            {
+                content = new object[]
+                {
+                    new { type = "text", text = $"Rendered it to {image}" + (File.Exists(video) ? $" and recorded {video}" : "") + ". Want me to commit?" },
+                    new { type = "tool_use", id = "t1", name = "Bash", input = new { command = "dotnet build -c Release", description = "Build" } },
+                },
+            },
+        }));
+        File.WriteAllText(transcript, string.Join("\n", lines) + "\n");
+
+        var sessions = new List<SessionView>
+        {
+            new() { SessionId = "demo-1", Pid = 4101, ProcStart = 11, Title = "overlay-polish", Project = "AIAnnounce", Cwd = dir, Source = Cli.Claude, TranscriptPath = transcript },
+            new() { SessionId = "demo-2", Pid = 4102, ProcStart = 12, Title = "api-refactor", Project = "server", Cwd = dir, Source = Cli.Claude, TranscriptPath = transcript },
+            new() { SessionId = "demo-3", Pid = 4103, ProcStart = 13, Title = "docs-pass", Project = "docs", Cwd = dir, Source = Cli.Codex },
+        };
+        // mutable demo state
+        bool waiting = true, paused = false, notifications = true, sound = true, hideIdle = false;
+        int attention = 1;
+        string activeLogin = "acct-a";
+        int? pauseWeek = 90;
+
+        var hub = new RemoteHub { FindSession = key => sessions.FirstOrDefault(s => key.Matches(s)) };
+        JsonObject Key(SessionView s) => new() { ["pid"] = s.Pid, ["procStart"] = s.ProcStart, ["id"] = s.SessionId };
+        void Publish()
+        {
+            var now = DateTime.UtcNow;
+            JsonObject S(SessionView s, string state, string status, bool alert, string? attn, string? kind, string? activity) => new()
+            {
+                ["key"] = Key(s), ["source"] = s.Source.ToString(), ["product"] = s.Source == Cli.Codex ? "Codex" : "Claude Code",
+                ["title"] = s.Title, ["project"] = s.Project, ["cwd"] = s.Cwd, ["state"] = state, ["statusText"] = status,
+                ["since"] = now.AddSeconds(-95).ToString("o"), ["attention"] = attn, ["attentionKind"] = kind,
+                ["attentionKey"] = alert ? $"{s.SessionId}-{attention}" : "", ["activity"] = activity, ["alert"] = alert,
+                ["paused"] = paused && state == "Busy", ["pauseLabel"] = paused && state == "Busy" ? "Paused for usage" : null, ["pauseError"] = null,
+                ["takesPrompt"] = state is "Idle" or "Asked", ["backgroundOnly"] = false, ["canRestart"] = state == "Idle", ["restarting"] = false,
+                ["version"] = "2.1.0", ["latestVersion"] = "2.1.0", ["hasChat"] = s.TranscriptPath != null,
+                ["items"] = state == "Busy" ? new JsonArray(new JsonObject { ["kind"] = "Agent", ["label"] = "Explore", ["detail"] = "find callers", ["activity"] = null, ["started"] = now.AddSeconds(-40).ToString("o") }) : new JsonArray(),
+            };
+            hub.PublishState(new JsonObject
+            {
+                ["version"] = "demo", ["pcName"] = "DEMO-PC",
+                ["sessions"] = new JsonArray(
+                    waiting
+                        ? S(sessions[0], "Waiting", "Needs permission", true, "Bash: dotnet build -c Release", "permission", null)
+                        : S(sessions[0], "Asked", "Asked you", true, "Want me to commit?", "asked", null),
+                    S(sessions[1], "Busy", "Working", false, null, null, "Editing src/api/routes.ts"),
+                    S(sessions[2], "Idle", "Idle", false, null, null, null)),
+                ["usage"] = new JsonArray(new JsonObject
+                {
+                    ["provider"] = "Claude", ["name"] = "Claude", ["plan"] = "Max 20x", ["live"] = true, ["message"] = null, ["fetchedAt"] = now.ToString("o"),
+                    ["limits"] = new JsonArray(
+                        new JsonObject { ["label"] = "Session", ["percent"] = 42.0, ["available"] = true, ["warning"] = false, ["critical"] = false, ["resetsAt"] = now.AddHours(2.3).ToString("o"), ["pauseAt"] = null },
+                        new JsonObject { ["label"] = "Week", ["percent"] = 73.0, ["available"] = true, ["warning"] = true, ["critical"] = false, ["resetsAt"] = now.AddDays(3.2).ToString("o"), ["pauseAt"] = pauseWeek }),
+                }),
+                ["limitHits"] = new JsonArray(),
+                ["pausedCount"] = paused ? 1 : 0, ["pauseChanging"] = false, ["pauseError"] = null,
+                ["settings"] = new JsonObject
+                {
+                    ["notifications"] = notifications, ["sound"] = sound, ["finishedNotify"] = true, ["finishedSound"] = true, ["planUsage"] = true,
+                    ["hideIdle"] = hideIdle, ["collapsed"] = false, ["overlayVisible"] = true, ["claudeFeed"] = true,
+                    ["pauseAt"] = new JsonObject(), ["pauseChoices"] = new JsonArray(50, 70, 80, 85, 90, 95, 99, 100),
+                },
+                ["logins"] = new JsonArray(
+                    new JsonObject { ["id"] = "acct-a", ["email"] = "work@example.com", ["org"] = "Example Co", ["plan"] = "max", ["active"] = activeLogin == "acct-a", ["expired"] = false },
+                    new JsonObject { ["id"] = "acct-b", ["email"] = "home@example.com", ["plan"] = "pro", ["active"] = activeLogin == "acct-b", ["expired"] = false }),
+            });
+        }
+
+        hub.Actions = (client, action, args) =>
+        {
+            Console.WriteLine($"action: {action} {(action == "send" ? "(" + (Json.Str(args, "text")?.Length ?? 0) + " chars)" : args.ToString())}");
+            JsonNode? result = null;
+            switch (action)
+            {
+                case "keys": waiting = false; attention++; break;
+                case "send":
+                    var s = hub.Session(args);
+                    File.AppendAllText(transcript, Line(new { type = "user", timestamp = DateTime.UtcNow.ToString("o"), message = new { content = Json.Str(args, "text") } }) + "\n" +
+                        Line(new { type = "assistant", timestamp = DateTime.UtcNow.ToString("o"), message = new { content = new object[] { new { type = "text", text = "Got it (demo reply)." } } } }) + "\n");
+                    waiting = true; attention++;
+                    break;
+                case "pauseToggle": paused = !paused; break;
+                case "dismiss": waiting = !waiting; attention++; break;
+                case "setSetting":
+                    bool v = Json.Bool(args, "value");
+                    switch (Json.Str(args, "name")) { case "notifications": notifications = v; break; case "sound": sound = v; break; case "hideIdle": hideIdle = v; break; }
+                    break;
+                case "setPauseAt": pauseWeek = Json.Get(args, "percent") is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : null; break;
+                case "switchLogin": activeLogin = Json.Str(args, "id") ?? activeLogin; result = new JsonObject { ["restartable"] = 1, ["claudeSessions"] = 2 }; break;
+                case "restartClaude": result = new JsonObject { ["restarted"] = 1, ["busy"] = 1 }; break;
+                case "devices":
+                    var list = new JsonArray();
+                    foreach (var d in devices.List) list.Add(new JsonObject { ["id"] = d.Id, ["name"] = d.Name, ["paired"] = d.Paired.ToString("o"), ["lastSeen"] = d.LastSeen.ToString("o"), ["you"] = d.Id == client.Device.Id });
+                    result = list;
+                    break;
+                case "unpairSelf": devices.Remove(client.Device.Id); hub.Disconnect(client.Device.Id); break;
+                case "stop" or "restart" or "stopAll" or "forgetLogin" or "refreshUsage" or "dismissLimit": break;
+                default: throw new RemoteRefusal($"Unknown action {action}.");
+            }
+            Publish();
+            return Task.FromResult(result);
+        };
+
+        using var server = new RemoteServer(cert, devices, hub);
+        server.Start(IPAddress.Loopback, port);
+        Publish();
+        string code = devices.StartPairing(TimeSpan.FromHours(1));
+        var payload = new JsonObject
+        {
+            ["v"] = 1, ["pc"] = "DEMO-PC", ["hosts"] = new JsonArray("10.0.2.2", "127.0.0.1"), ["port"] = server.Port, ["pin"] = RemoteCert.Pin(cert), ["code"] = code,
+        };
+        string link = "aiannounce://pair?d=" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(payload.ToJsonString())).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        File.WriteAllText(Path.Combine(dir, "link.txt"), link);
+        Console.WriteLine($"demo PC on 127.0.0.1:{server.Port}; pairing link in {Path.Combine(dir, "link.txt")}");
+
+        // every 45 s something new needs you, and something finishes
+        var stop = new TaskCompletionSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.TrySetResult(); };
+        while (!stop.Task.IsCompleted)
+        {
+            await Task.WhenAny(stop.Task, Task.Delay(TimeSpan.FromSeconds(45)));
+            if (File.Exists(Path.Combine(dir, "stop"))) break;
+            hub.PublishEvent(new JsonObject { ["id"] = RemoteDevices.Random(6), ["kind"] = "finished", ["title"] = "api-refactor finished", ["text"] = "Claude Code is done in server", ["at"] = DateTime.UtcNow.ToString("o"), ["session"] = Key(sessions[1]) });
+            waiting = true; attention++;
+            Publish();
+        }
+        server.Dispose();
+        return 0;
+    }
+
+    static string Line(object o) => JsonSerializer.Serialize(o);
+}

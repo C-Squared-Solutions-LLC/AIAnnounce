@@ -13,7 +13,7 @@
     <RootNamespace>AIAnnounce</RootNamespace>
     <Product>AI Announce</Product>
     <AssemblyTitle>AI Announce</AssemblyTitle>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Company>C-Squared Solutions LLC</Company>
     <Authors>C-Squared Solutions LLC</Authors>
     <Copyright>Copyright (c) 2026 C-Squared Solutions LLC</Copyright>
@@ -25,8 +25,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="tests\**\*.cs" />
+    <Compile Remove="tests\**\*.cs;android\**\*.cs" />
     <InternalsVisibleTo Include="AIAnnounce.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the phone pairing QR code -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 
 </Project>

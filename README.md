@@ -3,7 +3,7 @@
 [![build](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/actions/workflows/build.yml/badge.svg)](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Always-on-top Windows overlay listing every running Claude Code, Codex and agy (Antigravity CLI) session: what each one is doing, which agents and shells it has going, and a ✋ when one needs you. It shows on every virtual desktop. CPU, RAM and GPU memory sit in the header.
+Always-on-top Windows overlay listing every running Claude Code, Codex and agy (Antigravity CLI) session: what each one is doing, which agents and shells it has going, and a ✋ when one needs you. It shows on every virtual desktop. CPU, RAM and GPU memory sit in the header. An optional [Android app](#phone-app) does the same from your phone.
 
 Windows 10/11 only. Unofficial; not affiliated with Anthropic, OpenAI or Google. It watches the CLIs you already run (`claude`, `codex`, `agy`), so install and sign in to those yourself.
 
@@ -30,7 +30,8 @@ Unzip somewhere permanent before pinning it or turning on Start with Windows: bo
 
 - Session monitoring reads files the CLIs already write on your machine. Nothing about your sessions leaves it.
 - **Plan usage** reads each CLI's saved login and asks that provider for your quota numbers: `api.anthropic.com` for Claude, `chatgpt.com` for Codex, `daily-cloudcode-pa.googleapis.com` for Gemini through agy. Each token goes to its own provider only and is never refreshed, logged or saved by this app. Switch **Plan usage** off in the `⋯` menu and none of that happens.
-- There's no telemetry and no other network traffic.
+- **Phone access** is off until you turn it on. Then the PC listens for paired phones on one port (47861 by default), over TLS. Only your local network and Tailscale can connect unless you also turn on [internet access](#from-anywhere). See [Phone app](#phone-app).
+- There's no telemetry and no other network traffic. The one exception is **Look up my public IP** in the internet access window, which asks `api.ipify.org` for your public address, and only when you click it.
 - Pause and Play type a short prompt into each session (see below). That's a real turn, so it uses tokens. Nothing else in the app does.
 
 ## What it shows
@@ -152,6 +153,60 @@ AIAnnounce.exe --bench                 time one poll and one process snapshot
 
 A poll costs ~2 ms. The expensive part is the process snapshot (~17 ms with ~900 processes), so new shells are picked up every 2 s while a session is busy and every 6 s otherwise. In practice the overlay sits around 2% of one core and ~60 MB private memory.
 
+## Phone app
+
+An Android app in [`android/`](android/) runs the overlay from your phone. It shows the same sessions, usage and alerts, and it can answer them.
+
+- **Alerts.** A notification when a session needs you, finishes, or hits a usage limit you set a pause for. Permission prompts get **Allow** and **Deny** buttons, and questions get **Reply**. The phone must be unlocked to use either.
+- **Chat.** Every session's conversation, paged back to the start. Images and videos the chat mentions or returns open full screen, streamed from the PC.
+- **Controls.** Answer keys (numbers, y/n, arrows, Tab, Enter, Esc), a message box, Stop, Restart, Pause/Play, Stop all, pause-at percentages, Refresh usage, and the desktop alert switches.
+- **Claude logins.** While phone access is on, every Claude login you sign in to on the PC (`claude /login`) is kept, encrypted. Switch between them from the phone, then restart idle Claude sessions so they pick the new one up. Each session resumes its conversation.
+- **Sound.** Snooze everything for an hour, 8 hours or until you turn it back on. Go silent. Turn each kind of alert on or off, pick its sound, and choose whether it vibrates.
+- **Widget.** Who needs you, how many sessions are working, your tightest limits, and a Pause/Play button.
+
+### Set it up
+
+Get **[AIAnnounce-android.apk](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-android.apk)** from the latest release onto the phone and open it (Android 10 or newer). Android asks you to allow your browser or Files app to install apps; the app isn't on Google Play.
+
+1. On the PC, right-click the overlay → **Phone access → Allow phone access**. Windows asks once whether AI Announce may accept connections. Allow it on private networks.
+2. **Phone access → Pair a phone…** shows a QR code, good for 10 minutes.
+3. Install the APK on the phone, open it and scan the code. **Copy pairing link** on the PC works too: paste it into the app instead.
+
+### From anywhere
+
+Two ways, and you can use both:
+
+- **Tailscale** (no router changes, works without a static IP): install [Tailscale](https://tailscale.com) on the PC and the phone and sign both in to the same account. The QR code lists the PC's Tailscale address first, so the phone reaches it over the tailnet on cellular or someone else's Wi-Fi.
+- **Port forwarding** (your own firewall, no third party): **Phone access → Internet access (port forwarding)…**. Forward TCP 47861 on the router to the PC's LAN address, port 47861, enter the public address (a dynamic DNS name, or your IP if it's static), and turn it on. Pair, or pair again, while the phone is at home. Its pairing code then includes the public address, and the phone falls back to it when the LAN and Tailscale addresses don't answer.
+
+With port forwarding on, the port is reachable from the internet, so the PC holds it to a few rules:
+
+- Pairing never works from the internet. It only works from the local network or Tailscale, so a token can't be obtained from outside.
+- While internet access is off, connections from outside your network and tailnet are dropped before TLS starts, even if the router forwards the port.
+- One address can hold at most 8 connections, so a slow or hostile client can't lock the phone out.
+- Ten bad tokens from one address in ten minutes block it for ten minutes. A flood of addresses can't wipe out a running block.
+
+### Security
+
+- The PC makes its own certificate, an ECDSA P-256 key kept in your Windows certificate store. The QR code carries a hash of that key, and the phone trusts nothing else: a different certificate is refused even when a public CA signed it.
+- Pairing hands the phone a random 256-bit token, and only on the local network or Tailscale. The PC keeps only its SHA-256, and the phone keeps it encrypted with a key that never leaves the Android Keystore. Ten bad tokens or codes from one address in ten minutes block that address for a while.
+- Remove a phone from the PC with **Phone access → Paired phones → Remove**, or from the phone with **Unpair this phone**. Either one revokes its token.
+- Saved Claude logins sit in your Windows profile, encrypted with DPAPI. Tokens never go to the phone. The phone only says which saved login to switch to.
+- The app asks for your fingerprint or screen lock when it opens and again after a minute away. By default it hides itself from screenshots and the Recents screen.
+- What the phone types is logged on the PC as a character count, not the text.
+
+### Build the app
+
+Needs JDK 17 or newer and the Android SDK (Android Studio brings both).
+
+```powershell
+cd android
+.\gradlew assembleDebug        # -> app\build\outputs\apk\debug\app-debug.apk
+.\gradlew assembleRelease      # signed with the key in %USERPROFILE%\.aiannounce\signing, if there is one
+```
+
+The release key lives outside the repo: `keystore.properties` and the keystore in `~/.aiannounce/signing/`, or wherever `AIANNOUNCE_SIGNING_DIR` points. CI signs with the `ANDROID_KEYSTORE_*` secrets and attaches `AIAnnounce-android.apk` to a release only when they're set.
+
 ## Notes
 
 - Windows holds back toasts while a fullscreen app or Do Not Disturb is active; they land silently in the Notification Center. The overlay still flags the session. Turn on **Play a sound** for an audible cue.
@@ -172,7 +227,9 @@ A release is cut by pushing a version tag: `git tag v1.2.7 && git push origin v1
 
 ## Verification
 
-`dotnet run --project tests/AIAnnounce.Tests.csproj -c Release` checks quota parsing, pause/resume and uninstall cleanup without sending input to real sessions. CI runs it on every push. `--render --demo` covers provider icons, quotas, alerts, and controls; add `--paused` to preview Play.
+`dotnet run --project tests/AIAnnounce.Tests.csproj -c Release` checks quota parsing, pause/resume, uninstall cleanup and the phone server (pinning, pairing, tokens, chat paging, media, login switching) without sending input to real sessions. `cd android && .\gradlew testDebugUnitTest` checks the app's side of the protocol. CI runs both on every push. `--render --demo` covers provider icons, quotas, alerts, and controls; add `--paused` to preview Play.
+
+To try the app without your real sessions, `dotnet run --project tests/AIAnnounce.Tests.csproj -c Release -- --remote-demo <folder>` serves a made-up PC on loopback port 47861 and writes its pairing link to `<folder>\link.txt`. An Android emulator reaches it at 10.0.2.2.
 
 Protocol references: [Codex rate-limit fields](https://learn.chatgpt.com/docs/app-server) and [agy quota/status-line schema](https://antigravity.google/docs/cli/statusline). Authenticated endpoints and local client formats are internal integrations and may change with client updates.
 

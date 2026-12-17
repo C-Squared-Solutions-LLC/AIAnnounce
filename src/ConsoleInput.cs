@@ -22,6 +22,14 @@ static class ConsoleInput
 
     public static readonly Stroke Escape = new(0x1B, '\x1b', 0);
     public static readonly Stroke Enter = new(0x0D, '\r', 0);
+    // Arrow keys carry no character; libuv turns the key code into the escape sequence the TUI reads.
+    const uint ENHANCED_KEY = 0x0100;
+    public static readonly Stroke Up = new(0x26, '\0', ENHANCED_KEY);
+    public static readonly Stroke Down = new(0x28, '\0', ENHANCED_KEY);
+    public static readonly Stroke Left = new(0x25, '\0', ENHANCED_KEY);
+    public static readonly Stroke Right = new(0x27, '\0', ENHANCED_KEY);
+    public static readonly Stroke Tab = new(0x09, '\t', 0);
+    public static readonly Stroke ShiftTab = new(0x09, '\t', SHIFT_PRESSED);
 
     public static Stroke Ctrl(char letter)
     {
@@ -52,6 +60,17 @@ static class ConsoleInput
             if (keys.Contains(Enter) && !live.TakesPrompt) return false;
             if (keys.Contains(Ctrl('x')) && (live.Source != Cli.Claude || !live.Items.Any(i => i.Kind == ItemKind.Agent))) return false;
             return Send(expected.Pid, keys);
+        }
+    }
+
+    // Answering a dialog from the phone: same identity checks as SendSession, but Enter is allowed
+    // while the session waits, since that's how a highlighted option is chosen.
+    public static bool SendKeys(SessionView expected, Func<SessionView?> current, IEnumerable<Stroke> strokes)
+    {
+        lock (Gate)
+        {
+            if (!Processes.IsAlive(expected.Pid, expected.ProcStart) || current() is not SessionView live || !SessionPause.Same(expected, live)) return false;
+            return Send(expected.Pid, strokes);
         }
     }
 
