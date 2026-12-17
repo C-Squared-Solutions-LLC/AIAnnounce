@@ -43,9 +43,18 @@ static class RemoteChecks
         string json = state.ToJsonString();
         check(!json.Contains("accessToken") && !json.Contains("refreshToken"), "No token is ever in the phone's state");
 
+        // An overlay left beyond every screen (a monitor unplugged) comes back to the nearest one.
+        check(Settings.Dir.Contains("AIAnnounce-tests-"), "The checks keep settings and the log out of the real data folder");
+        var all = System.Windows.Forms.SystemInformation.VirtualScreen;
+        form.Location = new System.Drawing.Point(all.Right + 4000, all.Top + 200);
+        var onScreen = typeof(OverlayForm).GetMethod("IsOnScreen", flags)!;
+        bool lost = !(bool)onScreen.Invoke(form, null)!;
+        typeof(OverlayForm).GetMethod("BringOnScreen", flags)!.Invoke(form, null);
+        check(lost && (bool)onScreen.Invoke(form, null)! && all.Contains(form.Location), "An overlay left off screen is brought back onto one");
+
         var devices = new RemoteDevices(Path.Combine(dir, "pair-devices.json"));
         devices.StartPairing(TimeSpan.FromMinutes(10));
-        using var pair = new PairForm("aiannounce://pair?d=eyJ2IjoxfQ", devices, new[] { "100.64.0.1", "192.168.1.5" }, 47823);
+        using var pair = new PairForm("aiannounce://pair?d=eyJ2IjoxfQ", devices, new[] { "100.64.0.1", "192.168.1.5" }, RemoteServer.DefaultPort);
         using var bmp = new System.Drawing.Bitmap(Math.Max(1, pair.Width), Math.Max(1, pair.Height));
         pair.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height));
         check(pair.Width > 200 && pair.Height > 200, "The pairing window lays out its QR code");

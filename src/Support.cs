@@ -118,8 +118,11 @@ sealed class Settings
     // A DNS name or address the router forwards to this PC, added to the pairing code.
     public string? RemotePublicHost { get; set; }
 
+    // AIANNOUNCE_DATA_DIR moves settings, the log and caches elsewhere; the tests use it so they never
+    // touch the real ones.
     public static string Dir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIAnnounce");
+        Environment.GetEnvironmentVariable("AIANNOUNCE_DATA_DIR") is { Length: > 0 } dir ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIAnnounce");
 
     static string FilePath => Path.Combine(Dir, "settings.json");
 
