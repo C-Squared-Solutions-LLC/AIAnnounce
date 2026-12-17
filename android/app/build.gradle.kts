@@ -1,9 +1,7 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -19,12 +17,12 @@ val hasReleaseKey = keystoreProps.getProperty("storeFile") != null
 
 android {
     namespace = "com.csquaredsolutions.aiannounce"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.csquaredsolutions.aiannounce"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 37
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = project.findProperty("versionName") as String? ?: "1.0.0"
     }
@@ -49,12 +47,10 @@ android {
         }
     }
 
+    // Kotlin's jvmTarget follows targetCompatibility under AGP's built-in Kotlin.
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlin {
-        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
     buildFeatures {
         compose = true

@@ -22,7 +22,7 @@ A newer MSI upgrades it in place. Uninstall from Settings → Apps.
 Rather not install? The latest release also has:
 
 - [`AIAnnounce-win-x64-self-contained.zip`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-win-x64-self-contained.zip): the same program as a portable exe. No .NET install needed.
-- [`AIAnnounce-win-x64-framework-dependent.zip`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-win-x64-framework-dependent.zip): much smaller, needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or newer.
+- [`AIAnnounce-win-x64-framework-dependent.zip`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-win-x64-framework-dependent.zip): much smaller, needs the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0) or newer.
 
 Unzip somewhere permanent before pinning it or turning on Start with Windows: both point at the exe where it sits. [`SHA256SUMS.txt`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/SHA256SUMS.txt) lists checksums for all three files.
 
@@ -197,7 +197,7 @@ With port forwarding on, the port is reachable from the internet, so the PC hold
 
 ### Build the app
 
-Needs JDK 17 or newer and the Android SDK (Android Studio brings both).
+Needs the Android SDK and a JDK 17 or newer to start Gradle (Android Studio brings both). The build itself runs on JDK 25 and targets Java 25: Gradle uses an installed JDK 25 or downloads one (`gradle/gradle-daemon-jvm.properties`).
 
 ```powershell
 cd android
@@ -215,11 +215,12 @@ The release key lives outside the repo: `keystore.properties` and the keystore i
 
 ## Build from source
 
-Needs the .NET 10 SDK or newer and nothing else; the installer's WiX toolset comes from NuGet.
+Needs the .NET 11 SDK or newer and nothing else; the installer's WiX toolset comes from NuGet.
 
 ```powershell
 .\build.ps1            # -> dist\AIAnnounce.exe (framework-dependent; close the app first)
 .\build.ps1 -Release   # -> artifacts\: the MSI and both zips, as CI builds them
+.\publish.bat          # -> publish\AIAnnounce.exe: closes the running overlay, builds, relaunches (/y, /nolaunch)
 ```
 
 A release is cut by pushing a version tag: `git tag v1.2.7 && git push origin v1.2.7`. Tags must be `vX.Y.Z`, the only form an MSI version takes. CI runs the checks, builds, and attaches the MSI and zips to the release.

@@ -183,7 +183,13 @@ sealed class RemoteServer : IDisposable
             head = await HttpHead.ReadAsync(ssl, 16 * 1024, read.Token);
         }
         if (head == null) return;
+        if (await Route(client, ssl, head, address)) await Finish(client, ssl);
+    }
 
+    // Serves one request. True when a plain HTTP reply was written and the connection should now
+    // be closed; false after a WebSocket session, which closes itself.
+    async Task<bool> Route(TcpClient client, SslStream ssl, HttpHead head, string address)
+    {
         if (head.Method == "POST" && head.Path == "/api/pair")
         {
             if (client.Client.RemoteEndPoint is not IPEndPoint { Address: var from } || !MayPair(from))
@@ -191,10 +197,10 @@ sealed class RemoteServer : IDisposable
                 failures.Fail(address);
                 Log.Write($"remote: pairing refused from {address}, outside the local network");
                 await Respond(ssl, 403, "text/plain", "Pair on the same network as the PC, or over Tailscale. Once paired, the phone can connect from anywhere.");
-                return;
+                return true;
             }
             await Pair(ssl, head, address);
-            return;
+            return true;
         }
         string? auth = head.Header("Authorization");
         var device = auth != null && auth.StartsWith("Bearer ", StringComparison.Ordinal) ? devices.Authenticate(auth[7..].Trim()) : null;
@@ -202,21 +208,40 @@ sealed class RemoteServer : IDisposable
         {
             failures.Fail(address);
             await Respond(ssl, 401, "text/plain", "Not paired");
-            return;
+            return true;
         }
         devices.Touch(device.Id);
 
         if (head.Method == "GET" && head.Path == "/api/ws" && string.Equals(head.Header("Upgrade"), "websocket", StringComparison.OrdinalIgnoreCase))
         {
             await Upgrade(ssl, head, device);
-            return;
+            return false;
         }
         if (head.Method == "GET" && head.Path.StartsWith("/api/media/", StringComparison.Ordinal))
         {
             await Media(ssl, head, head.Path["/api/media/".Length..]);
-            return;
+            return true;
         }
         await Respond(ssl, 404, "text/plain", "Not found");
+        return true;
+    }
+
+    // Ends a "Connection: close" reply gracefully: TLS close_notify, then a half-close, then a short
+    // wait for the phone to hang up. Closing the socket straight away while the client still has
+    // bytes in flight (a TLS 1.3 post-handshake record, say) makes Windows send a reset, and the
+    // reset can discard the tail of the reply before the phone has read it.
+    static async Task Finish(TcpClient client, SslStream ssl)
+    {
+        try
+        {
+            await ssl.ShutdownAsync();
+            client.Client.Shutdown(SocketShutdown.Send);
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var sink = new byte[4096];
+            var raw = client.GetStream();
+            while (await raw.ReadAsync(sink, wait.Token) > 0) { }
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     async Task Pair(SslStream ssl, HttpHead head, string address)

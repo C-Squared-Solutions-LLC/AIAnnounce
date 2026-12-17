@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds AI Announce. Needs the .NET 10 SDK (or newer) and nothing else.
+Builds AI Announce. Needs the .NET 11 SDK (or newer) and nothing else.
 
 .EXAMPLE
 .\build.ps1
@@ -42,7 +42,7 @@ if (-not $Release) {
 $out = Join-Path $PSScriptRoot 'artifacts'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 
-# Small exe that needs the .NET 10 Desktop Runtime or newer.
+# Small exe that needs the .NET 11 Desktop Runtime or newer.
 Invoke-Dotnet publish AIAnnounce.csproj -c Release -r win-x64 --self-contained false '-p:PublishSingleFile=true' `
     "-p:Version=$Version" -o "$out\framework-dependent"
 

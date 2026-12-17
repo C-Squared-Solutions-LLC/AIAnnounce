@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <!-- .NET 10 is the LTS release, supported to Nov 2028; run on whatever newer desktop runtime is installed -->
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <!-- run on whatever newer desktop runtime is installed, so a machine that moved past 11 needs nothing more -->
     <RollForward>LatestMajor</RollForward>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -13,7 +13,7 @@
     <RootNamespace>AIAnnounce</RootNamespace>
     <Product>AI Announce</Product>
     <AssemblyTitle>AI Announce</AssemblyTitle>
-    <Version>1.5.1</Version>
+    <Version>1.6.0</Version>
     <Company>C-Squared Solutions LLC</Company>
     <Authors>C-Squared Solutions LLC</Authors>
     <Copyright>Copyright (c) 2026 C-Squared Solutions LLC</Copyright>
