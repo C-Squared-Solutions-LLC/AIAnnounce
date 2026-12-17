@@ -34,6 +34,15 @@ static class Tests
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AIANNOUNCE_DATA_DIR")))
             Environment.SetEnvironmentVariable("AIANNOUNCE_DATA_DIR", Path.Combine(Path.GetTempPath(), "AIAnnounce-tests-" + Environment.ProcessId));
         if (args.Length >= 1 && args[0] == "--remote-demo") return await RemoteDemo.Run(args.Skip(1).ToArray());
+        // --dialog-file <screen.txt>: how a saved terminal screen parses as a dialog, for checking the phone's view
+        if (args.Length == 2 && args[0] == "--dialog-file")
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            var d = AIAnnounce.Remote.DialogScreen.Parse(File.ReadAllText(args[1]));
+            Console.WriteLine(AIAnnounce.Remote.DialogScreen.ToJson(d, Array.Empty<System.Text.Json.Nodes.JsonObject>())
+                .ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            return 0;
+        }
         if (args.Contains("--menu-test-window")) { TopmostMenuChecks.RunOtherApplication(); return 0; }
         if (args.Length == 3 && args[0] == "--feed-test") return AgyUsageFeed.Receive(new AgyUsageFeed(args[1], args[2]));
         try { await Run(); return 0; }

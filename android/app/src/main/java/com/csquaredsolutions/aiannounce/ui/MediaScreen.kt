@@ -32,6 +32,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.csquaredsolutions.aiannounce.App
 import com.csquaredsolutions.aiannounce.Media
 
@@ -54,14 +56,18 @@ fun MediaScreen(media: Media) {
 @Composable
 private fun ZoomImage(url: String) {
     val loader = rememberImageLoader()
+    val context = LocalContext.current
+    // Decode the picture itself, not a screen-sized copy, so zooming in shows its real detail.
+    // 4096 px caps the bitmap's memory; anything smaller loads at full resolution.
+    val request = remember(url) { ImageRequest.Builder(context).data(url).size(4096, 4096).precision(Precision.INEXACT).build() }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val transform = rememberTransformableState { zoom, pan, _ ->
-        scale = (scale * zoom).coerceIn(1f, 8f)
+        scale = (scale * zoom).coerceIn(1f, 12f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
     }
     AsyncImage(
-        model = url,
+        model = request,
         imageLoader = loader,
         contentDescription = null,
         contentScale = ContentScale.Fit,

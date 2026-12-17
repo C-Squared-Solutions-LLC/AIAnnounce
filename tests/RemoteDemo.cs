@@ -54,6 +54,21 @@ static class RemoteDemo
         // mutable demo state
         bool waiting = true, paused = false, notifications = true, sound = true, hideIdle = false;
         int attention = 1;
+        // the question on demo-1's fake terminal: which option is highlighted, and what's typed into "Other"
+        int highlight = 0;
+        string other = "";
+        string question = $"Do you approve the overlay design for the release? The full render is {image}";
+        string Screen()
+        {
+            var opts = new[] { ("Approve (Recommended)", "Ship it as rendered."), ("Change the colours", "I redo the palette and show you again."), ("Wait", "Nothing changes yet.") };
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("● Rendered the overlay.").AppendLine(new string('─', 110)).AppendLine("  Ask · Design").AppendLine();
+            sb.AppendLine("  │ " + question);
+            for (int i = 0; i < opts.Length; i++) sb.AppendLine($"  {(highlight == i ? "❯" : " ")} {i + 1}. {opts[i].Item1}").AppendLine($"       {opts[i].Item2}");
+            sb.AppendLine($"  {(highlight == 3 ? "❯" : " ")} 4. {(other.Length > 0 ? other : "Type something.")}").AppendLine();
+            sb.AppendLine("  ↑/↓ to navigate · enter to submit · esc to cancel").AppendLine(new string('─', 96) + " overlay-polish ─");
+            return sb.ToString();
+        }
         string activeLogin = "acct-a";
         int? pauseWeek = 90;
 
@@ -78,7 +93,7 @@ static class RemoteDemo
                 ["version"] = "demo", ["pcName"] = "DEMO-PC",
                 ["sessions"] = new JsonArray(
                     waiting
-                        ? S(sessions[0], "Waiting", "Needs permission", true, "Bash: dotnet build -c Release", "permission", null)
+                        ? S(sessions[0], "Waiting", "Needs you", true, question, "question", null)
                         : S(sessions[0], "Asked", "Asked you", true, "Want me to commit?", "asked", null),
                     S(sessions[1], "Busy", "Working", false, null, null, "Editing src/api/routes.ts"),
                     S(sessions[2], "Idle", "Idle", false, null, null, null)),
@@ -103,13 +118,38 @@ static class RemoteDemo
             });
         }
 
+        JsonObject DialogReply() => DialogScreen.ToJson(DialogScreen.Parse(Screen()), new[]
+        {
+            new JsonObject { ["kind"] = "image", ["name"] = Path.GetFileName(image), ["ref"] = hub.Media.AddFile(image, "image/png"), ["mime"] = "image/png" },
+        });
+
         hub.Actions = (client, action, args) =>
         {
             Console.WriteLine($"action: {action} {(action == "send" ? "(" + (Json.Str(args, "text")?.Length ?? 0) + " chars)" : args.ToString())}");
             JsonNode? result = null;
             switch (action)
             {
-                case "keys": waiting = false; attention++; break;
+                case "screen":
+                    result = DialogReply();
+                    break;
+                case "keys":
+                    foreach (var k in Json.Get(args, "keys").EnumerateArray().Select(k => k.GetString() ?? ""))
+                        switch (k)
+                        {
+                            case "up": highlight = Math.Max(0, highlight - 1); break;
+                            case "down": highlight = Math.Min(3, highlight + 1); break;
+                            case "backspace": if (highlight == 3 && other.Length > 0) other = other[..^1]; break;
+                            case "enter" or "esc": waiting = false; attention++; highlight = 0; other = ""; break;
+                            default: if (highlight == 3 && k.Length == 1) other += k; break;
+                        }
+                    result = DialogReply();
+                    break;
+                case "choose":
+                    if (Json.Str(args, "text") is string typed) { highlight = 3; other = typed; }
+                    else highlight = (int)Json.Long(args, "n") - 1;
+                    result = DialogReply();
+                    waiting = false; attention++; highlight = 0; other = "";
+                    break;
                 case "send":
                     var s = hub.Session(args);
                     File.AppendAllText(transcript, Line(new { type = "user", timestamp = DateTime.UtcNow.ToString("o"), message = new { content = Json.Str(args, "text") } }) + "\n" +

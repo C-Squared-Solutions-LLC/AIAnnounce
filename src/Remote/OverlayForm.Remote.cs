@@ -7,6 +7,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using AIAnnounce.Remote;
@@ -264,7 +265,55 @@ sealed partial class OverlayForm
         ["enter"] = ConsoleInput.Enter, ["esc"] = ConsoleInput.Escape,
         ["up"] = ConsoleInput.Up, ["down"] = ConsoleInput.Down, ["left"] = ConsoleInput.Left, ["right"] = ConsoleInput.Right,
         ["tab"] = ConsoleInput.Tab, ["shifttab"] = ConsoleInput.ShiftTab,
+        ["space"] = ConsoleInput.Space, ["backspace"] = ConsoleInput.Backspace,
     };
+
+    // What the session's terminal shows in its dialog area right now, or null when it can't be read.
+    static DialogScreen.Dialog? ReadDialog(SessionView s) =>
+        Processes.IsAlive(s.Pid, s.ProcStart) && ConsoleInput.ReadScreen(s.Pid) is string screen ? DialogScreen.Parse(screen) : null;
+
+    JsonObject DialogReply(SessionView s, DialogScreen.Dialog d)
+    {
+        var media = new List<JsonObject>();
+        if (remoteHub is { } hub)
+            foreach (string path in ChatReader.MediaPaths(d.Text + "\n" + s.Attention, s.Cwd).Take(8))
+            {
+                var type = MediaStore.TypeOf(path)!.Value;
+                media.Add(new JsonObject { ["kind"] = type.Kind, ["name"] = Path.GetFileName(path), ["ref"] = hub.Media.AddFile(path, type.Mime), ["mime"] = type.Mime });
+            }
+        return DialogScreen.ToJson(d, media);
+    }
+
+    // Picks an option the way you would: move the highlight there, check it landed, then press Enter.
+    // An answer of your own goes into the last option, which is the free-text one in Claude's questions.
+    JsonObject Choose(SessionView s, int number, string? text)
+    {
+        Func<SessionView?> live = () => monitor?.Latest.Sessions.FirstOrDefault(x => SessionPause.Same(x, s));
+        var d = ReadDialog(s) ?? throw new RemoteRefusal("Couldn't read that terminal.");
+        if (d.Options.Count == 0) throw new RemoteRefusal("There's no list of choices on screen. Use the keys instead.");
+        var target = text != null ? d.Options[^1]
+            : d.Options.FirstOrDefault(o => o.Number == number) ?? throw new RemoteRefusal($"Option {number} isn't on screen anymore.");
+        var current = d.Selected ?? throw new RemoteRefusal("Can't tell which option is highlighted. Use the keys instead.");
+        int steps = d.Options.ToList().IndexOf(target) - d.Options.ToList().IndexOf(current);
+        var move = new List<ConsoleInput.Stroke>();
+        for (int i = 0; i < Math.Abs(steps); i++) { move.Add(steps > 0 ? ConsoleInput.Down : ConsoleInput.Up); move.Add(ConsoleInput.Pause(60)); }
+        if (move.Count > 0 && !ConsoleInput.SendKeys(s, live, move)) throw new RemoteRefusal("Couldn't reach that terminal.");
+        Thread.Sleep(200);
+        var landed = ReadDialog(s);
+        if (landed?.Selected?.Number != target.Number) throw new RemoteRefusal("The highlight didn't land on that option, so nothing was submitted.");
+        var submit = new List<ConsoleInput.Stroke>();
+        if (text != null)
+        {
+            // clear whatever is already in the field (or its placeholder; backspace on an empty field does nothing)
+            for (int i = 0; i < Math.Min(landed.Selected!.Label.Length, 400); i++) submit.Add(ConsoleInput.Backspace);
+            submit.AddRange(ConsoleInput.Text(text));
+            submit.Add(ConsoleInput.Pause(80));
+        }
+        submit.Add(ConsoleInput.Enter);
+        if (!ConsoleInput.SendKeys(s, live, submit)) throw new RemoteRefusal("Couldn't reach that terminal.");
+        Thread.Sleep(400);
+        return DialogReply(s, ReadDialog(s) ?? landed);
+    }
 
     async Task<JsonNode?> DoRemote(RemoteClient client, string action, JsonElement args)
     {
@@ -337,6 +386,27 @@ sealed partial class OverlayForm
                 if (!ok) throw new RemoteRefusal("Couldn't reach that terminal.");
                 return null;
             }
+            case "screen":
+            {
+                var s = hub.Session(args);
+                return await Task.Run(() => DialogReply(s, ReadDialog(s) ?? throw new RemoteRefusal("Couldn't read that terminal.")));
+            }
+            case "choose":
+            {
+                var s = hub.Session(args);
+                int number = (int)Json.Long(args, "n");
+                string? text = Json.Str(args, "text");
+                if (text != null)
+                {
+                    text = new string(text.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Where(c => !char.IsControl(c)).ToArray()).Trim();
+                    if (text.Length == 0) throw new RemoteRefusal("Nothing to send.");
+                    if (text.Length > 2000) throw new RemoteRefusal("That answer is too long (2,000 characters max).");
+                    if (s.AttentionKind != "question") throw new RemoteRefusal("This prompt doesn't take a typed answer.");
+                }
+                if (s.State != SessionState.Waiting) throw new RemoteRefusal("It isn't waiting on a prompt anymore.");
+                Log.Write(text != null ? $"remote ({who}): typed a {text.Length}-character answer into {s.Title}" : $"remote ({who}): chose option {number} in {s.Title}");
+                return await Task.Run(() => Choose(s, number, text));
+            }
             case "keys":
             {
                 var s = hub.Session(args);
@@ -352,9 +422,14 @@ sealed partial class OverlayForm
                     strokes.Add(ConsoleInput.Pause(120));
                 }
                 Log.Write($"remote ({who}): keys {string.Join(" ", keys.EnumerateArray().Select(k => k.GetString()))} into {s.Title}");
-                bool ok = await Task.Run(() => ConsoleInput.SendKeys(s, () => monitor?.Latest.Sessions.FirstOrDefault(x => SessionPause.Same(x, s)), strokes));
-                if (!ok) throw new RemoteRefusal("Couldn't reach that terminal.");
-                return null;
+                return await Task.Run(() =>
+                {
+                    if (!ConsoleInput.SendKeys(s, () => monitor?.Latest.Sessions.FirstOrDefault(x => SessionPause.Same(x, s)), strokes))
+                        throw new RemoteRefusal("Couldn't reach that terminal.");
+                    // the reply carries what the terminal shows now, so the phone can see the key land
+                    Thread.Sleep(250);
+                    return ReadDialog(s) is { } after ? DialogReply(s, after) : null;
+                });
             }
             case "setSetting":
             {

@@ -215,3 +215,21 @@ internal fun normalizeIso(s: String): String {
     val t = s.trim()
     return if (t.endsWith("Z") || t.contains('+') || t.lastIndexOf('-') > 9) t else t + "Z"
 }
+
+// The dialog a waiting terminal shows, read off its screen by the PC: the question, its numbered
+// options (the highlighted one marked), the raw lines, and any pictures the question names.
+data class DialogOption(val n: Int, val label: String, val description: String, val selected: Boolean)
+
+data class Dialog(val lines: List<String>, val text: String, val options: List<DialogOption>, val hint: String?, val media: List<Media>) {
+    companion object {
+        fun parse(o: JSONObject?): Dialog? = o?.let {
+            Dialog(
+                (0 until (it.optJSONArray("lines")?.length() ?: 0)).map { i -> it.getJSONArray("lines").optString(i) },
+                it.optString("text"),
+                it.optJSONArray("options").objects().map { x -> DialogOption(x.optInt("n"), x.optString("label"), x.optString("description"), x.optBoolean("selected")) },
+                it.str("hint"),
+                it.optJSONArray("media").objects().map { m -> Media(m.optString("kind"), m.optString("name"), m.optString("ref"), m.optString("mime")) },
+            )
+        }
+    }
+}

@@ -137,6 +137,7 @@ fun SessionScreen(tag: String) {
     var now by remember { mutableStateOf(Instant.now()) }
     var menu by remember { mutableStateOf(false) }
     var confirmRestart by remember { mutableStateOf(false) }
+    val answer = remember(tag) { DialogState() }
 
     LaunchedEffect(Unit) { while (true) { delay(1000); now = Instant.now() } }
     // Re-read the chat when the session changes state, and on a timer while it works.
@@ -147,6 +148,19 @@ fun SessionScreen(tag: String) {
             chat.refresh(app.remote, k)
             delay(if (session.working) 3000 else 12000)
         }
+    }
+    // While it needs you, keep the terminal's dialog fresh: options, highlight, pictures it names.
+    LaunchedEffect(session?.key, session?.waiting, session?.alert, session?.attentionKey, status) {
+        val k = session?.key ?: return@LaunchedEffect
+        if (status != Remote.Status.Connected || !(session.waiting || session.alert)) { answer.dialog = null; return@LaunchedEffect }
+        while (true) {
+            answer.refresh(app.remote, k)
+            delay(if (session.waiting) 2500 else 10000)
+        }
+    }
+    LaunchedEffect(session?.key) {
+        val k = session?.key ?: return@LaunchedEffect
+        answer.sendKeys(app.remote, k)
     }
     // Older pages load when you scroll to the top (reverse layout: the end of the list).
     LaunchedEffect(list.firstVisibleItemIndex, chat.messages.size) {
@@ -186,7 +200,9 @@ fun SessionScreen(tag: String) {
             }
         }
 
-        if (session.alert || session.waiting) AttentionCard(session, act)
+        if (session.alert || session.waiting) AnswerCard(session, answer, act, loader, { nav.go(Screen.Viewer(it)) }) {
+            scope.launch { delay(800); chat.refresh(app.remote, session.key) }
+        }
         session.pauseError?.let { Text(it, color = Palette.Hot, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -226,41 +242,6 @@ fun SessionScreen(tag: String) {
 @Composable
 private fun Centered(text: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text(text, color = Palette.Dim) }
-}
-
-// The terminal is showing a prompt: answer it with the keys it expects.
-@Composable
-private fun AttentionCard(s: Session, act: Actions) {
-    fun keys(vararg k: String) = act.run("keys", null, { session("keys", s.key) { put("keys", JSONArray(k.toList())) } })
-    Column(
-        Modifier.fillMaxWidth().background(Color(48, 40, 22)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("✋ " + (s.attention ?: "Waiting for you"), color = Palette.AmberText, fontSize = 14.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
-        if (s.waiting) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (s.attentionKind == "permission") {
-                    FilledTonalButton(onClick = { keys("1") }) { Text("1 Yes") }
-                    FilledTonalButton(onClick = { keys("2") }) { Text("2 Don't ask") }
-                    FilledTonalButton(onClick = { keys("esc") }) { Text("Esc No") }
-                } else {
-                    for (n in listOf("1", "2", "3", "4")) OutlinedButton(onClick = { keys(n) }) { Text(n) }
-                    OutlinedButton(onClick = { keys("y") }) { Text("y") }
-                    OutlinedButton(onClick = { keys("n") }) { Text("n") }
-                }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { keys("up") }) { Text("↑") }
-                OutlinedButton(onClick = { keys("down") }) { Text("↓") }
-                OutlinedButton(onClick = { keys("left") }) { Text("←") }
-                OutlinedButton(onClick = { keys("right") }) { Text("→") }
-                OutlinedButton(onClick = { keys("tab") }) { Text("Tab") }
-                OutlinedButton(onClick = { keys("shifttab") }) { Text("⇧Tab") }
-                FilledTonalButton(onClick = { keys("enter") }) { Text("Enter") }
-                OutlinedButton(onClick = { keys("esc") }) { Text("Esc") }
-            }
-        }
-    }
 }
 
 @Composable
@@ -345,10 +326,10 @@ private fun Message(m: ChatMessage, loader: ImageLoader, open: (Media) -> Unit) 
 }
 
 @Composable
-private fun MediaThumb(media: Media, loader: ImageLoader, open: () -> Unit) {
+fun MediaThumb(media: Media, loader: ImageLoader, width: Int = 150, height: Int = 110, open: () -> Unit) {
     val app = App.of(LocalContext.current)
     Box(
-        Modifier.size(width = 150.dp, height = 110.dp).clip(RoundedCornerShape(8.dp)).background(Color(12, 12, 14)).clickable(onClick = open),
+        Modifier.size(width = width.dp, height = height.dp).clip(RoundedCornerShape(8.dp)).background(Color(12, 12, 14)).clickable(onClick = open),
         contentAlignment = Alignment.Center,
     ) {
         if (media.kind == "image") AsyncImage(

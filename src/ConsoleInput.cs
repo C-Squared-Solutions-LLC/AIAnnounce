@@ -30,6 +30,8 @@ static class ConsoleInput
     public static readonly Stroke Right = new(0x27, '\0', ENHANCED_KEY);
     public static readonly Stroke Tab = new(0x09, '\t', 0);
     public static readonly Stroke ShiftTab = new(0x09, '\t', SHIFT_PRESSED);
+    public static readonly Stroke Backspace = new(0x08, '\b', 0);
+    public static readonly Stroke Space = new(0x20, ' ', 0);
 
     public static Stroke Ctrl(char letter)
     {

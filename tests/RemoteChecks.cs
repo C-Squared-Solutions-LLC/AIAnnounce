@@ -17,6 +17,7 @@ static class RemoteChecks
         string dir = Path.Combine(Path.GetTempPath(), "AIAnnounce-remote-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         Reach(check);
+        Dialogs(check);
         Devices(check, dir);
         Paths(check, dir);
         Paging(check, dir);
@@ -58,6 +59,38 @@ static class RemoteChecks
         using var bmp = new System.Drawing.Bitmap(Math.Max(1, pair.Width), Math.Max(1, pair.Height));
         pair.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height));
         check(pair.Width > 200 && pair.Height > 200, "The pairing window lays out its QR code");
+    }
+
+    static void Dialogs(Action<bool, string> check)
+    {
+        string rule = new string('─', 120);
+        // Claude's AskUserQuestion: quoted question, numbered options with wrapped descriptions, highlight on 4
+        var q = DialogScreen.Parse(string.Join("\n",
+            "● Earlier output", rule, "  Ask · Design", "",
+            "  │ Do you approve the page design? It wraps across", "  │ two lines. 1. not an option",
+            "    1. Approve (Recommended)", "       Starts building from these", "       nine pages.",
+            "    2. Wait", "       Nothing is built yet.",
+            "  ❯ 3. typed text",
+            "", "  ↑/↓ to navigate · enter to submit", new string('─', 90) + " Session title ─", "-- title: x"));
+        check(q.Text.EndsWith("Do you approve the page design? It wraps across two lines. 1. not an option", StringComparison.Ordinal),
+            "A wrapped question reads as one paragraph, and a quoted \"1.\" isn't an option");
+        check(q.Options.Count == 3 && q.Options[0].Description == "Starts building from these nine pages." && !q.Options[0].Selected
+              && q.Selected?.Label == "typed text", "Options keep their wrapped descriptions, and the highlighted one is found");
+        var skip = DialogScreen.Parse(string.Join("\n", rule, "  Pick", "    1. A", "    2. B", "    5. C", rule));
+        check(skip.Options.Count == 2, "A number that skips ahead isn't an option");
+        var sel = DialogScreen.Parse(string.Join("\n", rule, "  Pick one", "    1. A", "  ❯ 2. B", "    3. C", rule));
+        check(sel.Selected?.Number == 2 && sel.Options.Count == 3, "The highlighted option is found");
+        check(q.Hint == "↑/↓ to navigate · enter to submit", "The key hint is kept apart from the options");
+        // a permission prompt in the older boxed style
+        var box = DialogScreen.Parse(string.Join("\n",
+            "╭" + new string('─', 60) + "╮", "│ Bash command                                               │", "│   git push origin main                                     │",
+            "│ Do you want to proceed?                                    │", "│ ❯ 1. Yes                                                   │",
+            "│   2. Yes, and don't ask again                              │", "│   3. No (esc)                                              │", "╰" + new string('─', 60) + "╯"));
+        check(box.Options.Count == 3 && box.Selected?.Number == 1 && box.Text.Contains("git push origin main"), "A boxed permission prompt parses the same way");
+        var idle = DialogScreen.Parse(string.Join("\n", "Some output", rule, "❯ ", rule, "  ? for shortcuts"));
+        check(idle.Options.Count == 0, "An idle prompt has no options");
+        var json = DialogScreen.ToJson(sel, Array.Empty<JsonObject>());
+        check(json["options"]!.AsArray().Count == 3 && json["options"]![1]!["selected"]!.GetValue<bool>(), "The phone gets the options and the highlight");
     }
 
     static void Reach(Action<bool, string> check)
