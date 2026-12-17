@@ -17,12 +17,12 @@ val hasReleaseKey = keystoreProps.getProperty("storeFile") != null
 
 android {
     namespace = "com.csquaredsolutions.aiannounce"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.csquaredsolutions.aiannounce"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 37
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = project.findProperty("versionName") as String? ?: "1.0.0"
     }
