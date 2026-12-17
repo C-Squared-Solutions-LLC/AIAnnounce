@@ -118,6 +118,9 @@ static class Native
     static extern int GetWindowText(IntPtr hwnd, StringBuilder buffer, int max);
 
     [DllImport("user32.dll")]
+    public static extern bool AllowSetForegroundWindow(uint processId);
+
+    [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);

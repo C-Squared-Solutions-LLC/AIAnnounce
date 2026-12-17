@@ -210,7 +210,7 @@ The release key lives outside the repo: `keystore.properties` and the keystore i
 ## Notes
 
 - Windows holds back toasts while a fullscreen app or Do Not Disturb is active; they land silently in the Notification Center. The overlay still flags the session. Turn on **Play a sound** for an audible cue.
-- Tab switching is Windows Terminal specific. Other hosts (VS Code, conhost) get their window raised.
+- Tab switching works in Windows Terminal and in Aalixer Terminal Manager (which selects its own tab when asked over its focus pipe). Other hosts (VS Code, conhost) get their window raised.
 - `CLAUDE_CONFIG_DIR` is honored; `--claude-dir <path>` overrides it.
 
 ## Build from source
