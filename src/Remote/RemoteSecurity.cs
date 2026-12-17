@@ -30,8 +30,9 @@ static class RemoteCert
             if (found.Count > 0 && found[0].HasPrivateKey && found[0].NotAfter > DateTime.Now.AddDays(30)) return found[0];
         }
         using var made = Create();
-        var cert = new X509Certificate2(made.Export(X509ContentType.Pfx), (string?)null,
-            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.UserKeySet) { FriendlyName = "AI Announce remote access" };
+        var cert = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null,
+            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.UserKeySet);
+        cert.FriendlyName = "AI Announce remote access";
         store.Add(cert);
         File.WriteAllText(marker, cert.Thumbprint);
         return cert;
@@ -41,7 +42,7 @@ static class RemoteCert
     internal static X509Certificate2 CreateEphemeral()
     {
         using var made = Create();
-        return new X509Certificate2(made.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.UserKeySet);
+        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.UserKeySet);
     }
 
     static X509Certificate2 Create()

@@ -18,7 +18,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       # Tags must be vX.Y.Z: an MSI version has no room for a suffix. Other builds keep the
       # project's version; the label only names the uploaded artifact.
@@ -63,7 +63,7 @@ jobs:
             2. It installs for your Windows account only, with no admin prompt, adds AI Announce to the Start menu, and starts the overlay. A newer MSI upgrades it in place; uninstall from Settings → Apps.
             3. If Windows says it protected your PC, click **More info → Run anyway**. The installer isn't code-signed yet.
 
-            Rather not install? **AIAnnounce-win-x64-self-contained.zip** is the same program as a portable exe, no .NET needed. **AIAnnounce-win-x64-framework-dependent.zip** is much smaller and needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) or newer. **SHA256SUMS.txt** has checksums for all three.
+            Rather not install? **AIAnnounce-win-x64-self-contained.zip** is the same program as a portable exe, no .NET needed. **AIAnnounce-win-x64-framework-dependent.zip** is much smaller and needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or newer. **SHA256SUMS.txt** has checksums for all three.
 
             Needs Windows 10 or 11 and at least one of the CLIs it watches: Claude Code, Codex or agy.
 

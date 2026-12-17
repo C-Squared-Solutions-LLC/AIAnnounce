@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <!-- .NET 8 support ends Nov 2026; run on whatever newer desktop runtime is installed -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- .NET 10 is the LTS release, supported to Nov 2028; run on whatever newer desktop runtime is installed -->
     <RollForward>LatestMajor</RollForward>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>

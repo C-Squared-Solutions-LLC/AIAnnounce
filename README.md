@@ -22,7 +22,7 @@ A newer MSI upgrades it in place. Uninstall from Settings → Apps.
 Rather not install? The latest release also has:
 
 - [`AIAnnounce-win-x64-self-contained.zip`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-win-x64-self-contained.zip): the same program as a portable exe. No .NET install needed.
-- [`AIAnnounce-win-x64-framework-dependent.zip`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-win-x64-framework-dependent.zip): much smaller, needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) or newer.
+- [`AIAnnounce-win-x64-framework-dependent.zip`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/AIAnnounce-win-x64-framework-dependent.zip): much smaller, needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or newer.
 
 Unzip somewhere permanent before pinning it or turning on Start with Windows: both point at the exe where it sits. [`SHA256SUMS.txt`](https://github.com/C-Squared-Solutions-LLC/AIAnnounce/releases/latest/download/SHA256SUMS.txt) lists checksums for all three files.
 
@@ -215,7 +215,7 @@ The release key lives outside the repo: `keystore.properties` and the keystore i
 
 ## Build from source
 
-Needs the .NET 8 SDK or newer and nothing else; the installer's WiX toolset comes from NuGet.
+Needs the .NET 10 SDK or newer and nothing else; the installer's WiX toolset comes from NuGet.
 
 ```powershell
 .\build.ps1            # -> dist\AIAnnounce.exe (framework-dependent; close the app first)
