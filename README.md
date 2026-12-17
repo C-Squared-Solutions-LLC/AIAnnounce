@@ -197,7 +197,7 @@ With port forwarding on, the port is reachable from the internet, so the PC hold
 
 ### Build the app
 
-Needs JDK 17 or newer and the Android SDK (Android Studio brings both).
+Needs the Android SDK and a JDK 17 or newer to start Gradle (Android Studio brings both). The build itself runs on JDK 25 and targets Java 25: Gradle uses an installed JDK 25 or downloads one (`gradle/gradle-daemon-jvm.properties`).
 
 ```powershell
 cd android
