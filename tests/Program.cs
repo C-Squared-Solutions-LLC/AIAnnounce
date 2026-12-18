@@ -123,6 +123,36 @@ static class Tests
             File.WriteAllLines(args[1], lines);
             return 0;
         }
+        // --close-test <cwd> <out.txt>: start a Claude session there with the launcher, wait for it to
+        // settle, then close it the way the overlay's × does. Nothing is typed into it but /exit.
+        if (args.Length == 3 && args[0] == "--close-test")
+        {
+            var lines = new List<string>();
+            void Note(string line) { lines.Add($"{DateTime.Now:HH:mm:ss} {line}"); File.WriteAllLines(args[2], lines); }
+            string claudeDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
+            using var monitor = new SessionMonitor(claudeDir);
+            var before = monitor.Build().Sessions.Select(x => x.Pid).ToHashSet();
+            Launcher.Start(Cli.Claude, args[1], null, "AI Announce close test");
+            Note("started");
+            SessionView? mine = null;
+            for (int i = 0; i < 90 && mine is not { State: SessionState.Idle }; i++)
+            {
+                Thread.Sleep(1000);
+                mine = monitor.Build().Sessions.FirstOrDefault(x => !before.Contains(x.Pid) && x.Source == Cli.Claude &&
+                    string.Equals(Path.GetFullPath(x.Cwd).TrimEnd('\\'), Path.GetFullPath(args[1]).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+            }
+            if (mine == null) { Note("no new session showed up"); return 1; }
+            Thread.Sleep(7000);
+            mine = monitor.Build().Sessions.First(x => x.Pid == mine.Pid);
+            int shell = mine.ShellPid;
+            Note($"session pid {mine.Pid} [{mine.State}] shell {mine.ShellExe} {shell}; uses {(mine.Usage is { } u ? ResourceMeter.Format(u) + $" across {u.Processes} processes" : "?")}");
+            var target = mine;
+            string result = SessionControl.Close(target, () => monitor.Build().Sessions.FirstOrDefault(x => x.Pid == target.Pid)).GetAwaiter().GetResult();
+            Note("close: " + result);
+            Thread.Sleep(2000);
+            Note($"claude alive: {Processes.IsAlive(target.Pid, target.ProcStart)}; its shell alive: {Processes.Snapshot().ContainsKey(shell)}");
+            return 0;
+        }
         if (args.Contains("--menu-test-window")) { TopmostMenuChecks.RunOtherApplication(); return 0; }
         if (args.Length == 3 && args[0] == "--feed-test") return AgyUsageFeed.Receive(new AgyUsageFeed(args[1], args[2]));
         try { await Run(); return 0; }

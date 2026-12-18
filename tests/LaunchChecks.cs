@@ -14,6 +14,7 @@ static class LaunchChecks
             Catalog(check, home);
             Names(check, home);
             Commands(check);
+            Usage(check);
         }
         finally { try { Directory.Delete(home, true); } catch (IOException) { } }
     }
@@ -143,5 +144,64 @@ static class LaunchChecks
     {
         try { a(); return false; }
         catch (LaunchRefusal) { return true; }
+    }
+
+    // The meter against a made-up process tree: a Claude with an MCP server and a shell under it, a
+    // Codex under its node wrapper, a stranger. CPU is the time used between two scans over all cores.
+    static void Usage(Action<bool, string> check)
+    {
+        const long MB = 1 << 20, Second = TimeSpan.TicksPerSecond;
+        SessionView View(int pid, Cli cli) => new() { SessionId = "s" + pid, Pid = pid, Source = cli, Title = "t", Project = "p", Cwd = "C:\\p" };
+        Dictionary<int, ProcEntry> Procs(long claudeCpu, long shellCpu, bool shell = true)
+        {
+            var list = new List<ProcEntry>
+            {
+                new(10, 1, "pwsh.exe", 50 * Second, 90 * MB),
+                new(100, 10, "claude.exe", claudeCpu, 300 * MB),
+                new(101, 100, "node.exe", 1 * Second, 60 * MB),
+                new(20, 1, "cmd.exe", 0, 2 * MB),
+                new(200, 20, "node.exe", 1 * Second, 40 * MB),
+                new(201, 200, "codex.exe", 4 * Second, 100 * MB),
+                new(300, 1, "chrome.exe", 900 * Second, 900 * MB),
+            };
+            if (shell) list.Add(new(102, 100, "bash.exe", shellCpu, 12 * MB));
+            return list.ToDictionary(p => p.Pid);
+        }
+        Dictionary<int, List<ProcEntry>> Kids(Dictionary<int, ProcEntry> procs) =>
+            procs.Values.GroupBy(p => p.ParentPid).ToDictionary(g => g.Key, g => g.ToList());
+
+        var meter = new ResourceMeter();
+        var views = new List<SessionView> { View(100, Cli.Claude), View(201, Cli.Codex) };
+        var t0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var first = Procs(10 * Second, 2 * Second);
+        meter.Scan(first, Kids(first), t0);
+        meter.Apply(views);
+        var claude = views[0].Usage;
+        check(claude is { MemoryBytes: 372 * MB, Processes: 3, CpuPercent: null },
+            $"usage: a Claude counts itself, its MCP server and its shell, not the shell it runs in; no CPU from one scan (got {claude})");
+        check(views[1].Usage is { MemoryBytes: 140 * MB, Processes: 2 }, $"usage: a Codex counts its node wrapper (got {views[1].Usage})");
+
+        // 2 s later the Claude tree used 1 s more CPU; that's 50% of one core, which on N cores is 50/N %
+        var second = Procs(10 * Second + Second / 2, 2 * Second + Second / 2);
+        meter.Scan(second, Kids(second), t0.AddSeconds(2));
+        views = new List<SessionView> { View(100, Cli.Claude), View(201, Cli.Codex) };
+        meter.Apply(views);
+        double expected = 50.0 / Environment.ProcessorCount;
+        check(views[0].Usage?.CpuPercent is double c && Math.Abs(c - expected) < 0.01, $"usage: CPU is the time used between scans over every core (got {views[0].Usage?.CpuPercent}, want {expected})");
+        check(views[1].Usage?.CpuPercent == 0, "usage: an idle session reads 0%");
+
+        // between scans the numbers hold; a shell that exited takes its CPU time away without going negative
+        views = new List<SessionView> { View(100, Cli.Claude) };
+        meter.Apply(views);
+        check(views[0].Usage?.CpuPercent is double held && Math.Abs(held - expected) < 0.01, "usage: views built between scans keep the last numbers");
+        var third = Procs(11 * Second, 0, shell: false);
+        meter.Scan(third, Kids(third), t0.AddSeconds(4));
+        meter.Apply(views);
+        check(views[0].Usage is { CpuPercent: 0, Processes: 2 }, $"usage: a child exiting never makes CPU negative (got {views[0].Usage})");
+
+        check(ResourceMeter.Bytes(372 * MB) == "372 MB" && ResourceMeter.Bytes(3L << 30) == "3.0 GB" && ResourceMeter.Bytes(1000) == "1 MB",
+            "usage: memory reads as MB, then GB");
+        check(ResourceMeter.Format(new SessionUsage(3.25, 412 * MB, 3)) == "3.3% CPU · 412 MB" && ResourceMeter.Format(new SessionUsage(null, 412 * MB, 3)) == "412 MB",
+            "usage: the tooltip line shows CPU only once it's measured");
     }
 }

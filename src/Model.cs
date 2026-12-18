@@ -50,6 +50,9 @@ sealed class SessionView
     // Claude's "shell" status: the turn is over and only a background command is still running.
     // Shown as working, but the composer takes a prompt and Esc has nothing to interrupt.
     public bool BackgroundOnly { get; init; }
+    // CPU and memory of the session's process tree (the CLI, its MCP servers, the shells its tools
+    // started), set by the monitor after the views are built; null until two scans have been compared
+    public SessionUsage? Usage { get; set; }
 
     public bool NeedsUser => State is SessionState.Waiting or SessionState.Asked;
     public bool NeedsRestart => LatestVersion != null;
@@ -65,6 +68,9 @@ sealed class SessionView
     // One key per "needs you" episode; statusUpdatedAt changes every time the status flips.
     public string AttentionKey => $"{SessionId}|{Since.Ticks}|{State}";
 }
+
+// CpuPercent is of the whole machine, as Task Manager shows it.
+sealed record SessionUsage(double? CpuPercent, long MemoryBytes, int Processes);
 
 sealed class Snapshot
 {

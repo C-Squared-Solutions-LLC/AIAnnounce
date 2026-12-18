@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -111,6 +113,82 @@ static class SessionControl
         Log.Write($"restart {s.Pid}: {(typed ? "resumed with" : "FAILED to type")} {command}");
         return typed;
     });
+
+    // Close a session to free what it holds: stop a running turn (or dismiss a dialog), quit the CLI
+    // the way you would, and if it's still there after 15 s, end its process tree. Then type `exit`
+    // into the shell it ran in, so the terminal tab goes too, unless that shell is running something
+    // else. A closed conversation can be resumed later from Find a session.
+    public static Task<string> Close(SessionView s, Func<SessionView?> current) => Task.Run(() =>
+    {
+        if (!Processes.IsAlive(s.Pid, s.ProcStart)) return "It had already exited.";
+        int? shellPid = ShellOf(s.Pid);
+
+        // a turn or a dialog takes the keys first: Esc stops one, dismisses the other
+        for (int i = 0; i < 2 && current() is { State: not (SessionState.Idle or SessionState.Asked), BackgroundOnly: false }; i++)
+        {
+            Report(s, "close: esc", ConsoleInput.Send(s.Pid, new[] { ConsoleInput.Escape }));
+            var settle = DateTime.UtcNow.AddSeconds(4);
+            while (DateTime.UtcNow < settle && current() is { State: not (SessionState.Idle or SessionState.Asked) }) Thread.Sleep(250);
+        }
+
+        // Claude: ctrl+c empties a draft, then /exit. Codex and agy: the kill-line key, then /quit.
+        var quit = new List<ConsoleInput.Stroke> { s.Source == Cli.Claude ? ConsoleInput.Ctrl('c') : ConsoleInput.Ctrl('u'), ConsoleInput.Pause(300) };
+        quit.AddRange(ConsoleInput.Text(s.Source == Cli.Claude ? "/exit" : "/quit"));
+        quit.Add(ConsoleInput.Pause(500));
+        quit.Add(ConsoleInput.Enter);
+        Report(s, "close: quit", ConsoleInput.Send(s.Pid, quit));
+
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (Processes.IsAlive(s.Pid, s.ProcStart) && DateTime.UtcNow < deadline) Thread.Sleep(250);
+        string how = "Closed.";
+        if (Processes.IsAlive(s.Pid, s.ProcStart))
+        {
+            try
+            {
+                using var p = Process.GetProcessById(s.Pid);
+                if (Processes.IsAlive(s.Pid, s.ProcStart)) p.Kill(entireProcessTree: true);
+                p.WaitForExit(5000);
+                how = "It didn't quit on its own, so its processes were ended.";
+                Log.Write($"close {s.Pid}: ended its process tree");
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+            {
+                Log.Write($"close {s.Pid}: couldn't end it: {ex.Message}");
+                return "It didn't quit, and its processes couldn't be ended: " + ex.Message;
+            }
+        }
+
+        // the tab: only a shell that has nothing else running under it
+        if (shellPid is int shell)
+        {
+            Thread.Sleep(600);
+            var procs = Processes.Snapshot();
+            bool busyShell = procs.Values.Any(p => p.ParentPid == shell && !p.Exe.Equals("conhost.exe", StringComparison.OrdinalIgnoreCase));
+            if (procs.ContainsKey(shell) && !busyShell)
+            {
+                bool typed = ConsoleInput.Send(shell, ConsoleInput.Text("exit").Append(ConsoleInput.Pause(200)).Append(ConsoleInput.Enter));
+                Log.Write($"close {s.Pid}: {(typed ? "closed" : "couldn't close")} its terminal (shell {shell})");
+            }
+        }
+        Log.Write($"close {s.Pid}: {s.Title} closed");
+        return how;
+    });
+
+    // The interactive shell the session was started from: the nearest PowerShell or bash above it
+    // (Codex sits under a cmd.exe that runs codex.cmd, which goes away with it), else a cmd.exe parent.
+    static int? ShellOf(int pid)
+    {
+        var procs = Processes.Snapshot();
+        if (!procs.TryGetValue(pid, out var p)) return null;
+        ProcEntry? cmd = null;
+        for (int i = 0; i < 4 && procs.TryGetValue(p.ParentPid, out var parent); i++, p = parent)
+        {
+            if (parent.Exe is "pwsh.exe" or "powershell.exe" or "bash.exe") return parent.Pid;
+            if (i == 0 && parent.Exe.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)) cmd = parent;
+            else if (!parent.Exe.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase) && !parent.Exe.Equals("node.exe", StringComparison.OrdinalIgnoreCase)) break;
+        }
+        return cmd?.Pid;
+    }
 
     public static string? ResumeCommand(SessionView s)
     {

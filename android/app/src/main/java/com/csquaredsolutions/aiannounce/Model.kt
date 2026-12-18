@@ -45,6 +45,9 @@ data class Session(
     val pauseError: String?,
     val takesPrompt: Boolean,
     val takesQueued: Boolean, // Claude is mid-turn: a message waits in its queue until the turn ends
+    val cpu: Double?,         // % of the whole PC, over the session's process tree; null until measured
+    val memory: Long?,        // private bytes of that tree
+    val closing: Boolean,
     val backgroundOnly: Boolean,
     val canRestart: Boolean,
     val restarting: Boolean,
@@ -147,6 +150,9 @@ data class PcState(
                 pauseError = o.str("pauseError"),
                 takesPrompt = o.optBoolean("takesPrompt"),
                 takesQueued = o.optBoolean("takesQueued"),
+                cpu = if (o.isNull("cpu") || !o.has("cpu")) null else o.optDouble("cpu"),
+                memory = if (o.isNull("memory") || !o.has("memory")) null else o.optLong("memory"),
+                closing = o.optBoolean("closing"),
                 backgroundOnly = o.optBoolean("backgroundOnly"),
                 canRestart = o.optBoolean("canRestart"),
                 restarting = o.optBoolean("restarting"),

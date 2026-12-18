@@ -27,6 +27,7 @@ sealed class SessionMonitor : IDisposable
     readonly Dictionary<int, (int Pid, string Exe)> shellOf = new();
     readonly Dictionary<(int Pid, long Start), string?> launchCommands = new();
     readonly CodexMonitor codex = new();
+    readonly ResourceMeter meter = new();
     readonly AgyMonitor agy = new();
     readonly Dictionary<string, (string Message, DateTime At)> lastFailure = new();
     DateTime nextProcessScan, nextVersionCheck;
@@ -116,6 +117,7 @@ sealed class SessionMonitor : IDisposable
             foreach (var e in live)
                 if (procs.TryGetValue(e.Pid, out var self) && procs.TryGetValue(self.ParentPid, out var parent))
                     shellOf[e.Pid] = (parent.Pid, parent.Exe);
+            meter.Scan(procs, children, now);
             // Codex and agy have no session registry: their processes are the list of live sessions
             codex.Scan(procs);
             agy.Scan(procs);
@@ -157,6 +159,7 @@ sealed class SessionMonitor : IDisposable
         // a broken Codex or agy read mustn't cost the Claude rows their update
         Guarded("codex", () => views.AddRange(codex.Build(now)));
         Guarded("agy", () => views.AddRange(agy.Build(now)));
+        Guarded("usage", () => meter.Apply(views));
         return latest = new Snapshot(views, gpu.Sample(), now, system.Sample(now));
     }
 

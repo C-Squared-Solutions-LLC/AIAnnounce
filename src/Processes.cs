@@ -6,7 +6,9 @@ using System.Text;
 
 namespace AIAnnounce;
 
-sealed record ProcEntry(int Pid, int ParentPid, string Exe);
+// CpuTicks: user + kernel time so far, in 100 ns units. PrivateBytes: the private working set,
+// what Task Manager's Memory column shows. Both 0 from the Toolhelp fallback.
+sealed record ProcEntry(int Pid, int ParentPid, string Exe, long CpuTicks = 0, long PrivateBytes = 0);
 
 sealed record ShellProc(int Pid, string Shell, string Command, DateTime Started);
 
@@ -41,8 +43,9 @@ static class Processes
         return ToolhelpSnapshot();
     }
 
-    // SYSTEM_PROCESS_INFORMATION (x64): NextEntryOffset @0, ImageName.Length @0x38,
-    // ImageName.Buffer @0x40, UniqueProcessId @0x50, InheritedFromUniqueProcessId @0x58
+    // SYSTEM_PROCESS_INFORMATION (x64): NextEntryOffset @0, WorkingSetPrivateSize @0x08,
+    // UserTime @0x28, KernelTime @0x30, ImageName.Length @0x38, ImageName.Buffer @0x40,
+    // UniqueProcessId @0x50, InheritedFromUniqueProcessId @0x58
     static Dictionary<int, ProcEntry> ParseProcessInformation(IntPtr buffer)
     {
         var map = new Dictionary<int, ProcEntry>(1024);
@@ -54,7 +57,9 @@ static class Processes
             IntPtr name = Marshal.ReadIntPtr(entry, 0x40);
             int pid = (int)Marshal.ReadIntPtr(entry, 0x50);
             int parent = (int)Marshal.ReadIntPtr(entry, 0x58);
-            map[pid] = new ProcEntry(pid, parent, nameBytes > 0 && name != IntPtr.Zero ? Marshal.PtrToStringUni(name, nameBytes / 2) : "");
+            long cpu = Marshal.ReadInt64(entry, 0x28) + Marshal.ReadInt64(entry, 0x30);
+            long privateBytes = Marshal.ReadInt64(entry, 0x08);
+            map[pid] = new ProcEntry(pid, parent, nameBytes > 0 && name != IntPtr.Zero ? Marshal.PtrToStringUni(name, nameBytes / 2) : "", cpu, privateBytes);
             if (next == 0) break;
             entry += next;
         }

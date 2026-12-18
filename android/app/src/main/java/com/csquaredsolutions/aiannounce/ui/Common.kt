@@ -28,6 +28,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.csquaredsolutions.aiannounce.App
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.csquaredsolutions.aiannounce.Session
 import com.csquaredsolutions.aiannounce.net.Remote
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -123,4 +126,34 @@ fun timeOf(t: Instant?): String = t?.let { if (Duration.between(it, Instant.now(
 fun bytes(n: Long): String {
     val g = n / 1073741824.0
     return if (g >= 10) "${g.toInt()}G" else String.format("%.1fG", g)
+}
+
+// What a session's processes use, the way the PC measures it: "412 MB · 3% CPU" (CPU once it's 1% or more)
+fun usageText(s: Session): String? {
+    val m = s.memory ?: return null
+    val mem = if (m >= 1L shl 30) String.format("%.1f GB", m / 1073741824.0) else "${maxOf(1, m shr 20)} MB"
+    val cpu = s.cpu?.takeIf { it >= 1 }?.let { " · ${it.toInt()}% CPU" } ?: ""
+    return mem + cpu
+}
+
+// Confirms closing a session; the PC stops a running turn first, quits the CLI and closes its tab.
+@Composable
+fun CloseDialog(s: Session, act: Actions, done: () -> Unit) {
+    val first = when {
+        s.working -> "It's working: the turn is stopped first. "
+        s.alert -> "It's waiting on you: that's dismissed first. "
+        else -> ""
+    }
+    AlertDialog(
+        onDismissRequest = done,
+        title = { Text("Close ${s.title}?") },
+        text = {
+            Text("$first${s.product} quits and its terminal tab closes" + (usageText(s)?.let { ", freeing $it" } ?: "") +
+                ". You can resume it later from Find a session.")
+        },
+        confirmButton = {
+            TextButton(onClick = { done(); act.run("close", "Closing ${s.title}", { session("close", s.key) }) }) { Text("Close", color = Palette.Hot) }
+        },
+        dismissButton = { TextButton(onClick = done) { Text("Cancel") } },
+    )
 }

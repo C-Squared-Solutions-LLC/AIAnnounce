@@ -170,6 +170,10 @@ sealed partial class OverlayForm
                 ["pauseError"] = pause?.Find(s)?.Error,
                 ["takesPrompt"] = s.TakesPrompt,
                 ["takesQueued"] = s.TakesQueued,
+                ["cpu"] = s.Usage?.CpuPercent is double cpu ? Math.Round(cpu, 1) : null,
+                ["memory"] = s.Usage?.MemoryBytes,
+                ["processes"] = s.Usage?.Processes,
+                ["closing"] = closing.Contains(s.Pid),
                 ["backgroundOnly"] = s.BackgroundOnly,
                 ["canRestart"] = s.CanRestart && !paused && !restarting.Contains(s.Pid),
                 ["restarting"] = restarting.Contains(s.Pid),
@@ -393,6 +397,15 @@ sealed partial class OverlayForm
                 if (!ok) throw new RemoteRefusal("Couldn't reach that terminal.");
                 Log.Write($"remote ({who}): {(queued ? "queued" : "typed")} {text.Length} characters {(queued ? "for" : "into")} {s.Title}");
                 return new JsonObject { ["queued"] = queued };
+            }
+            case "close":
+            {
+                // answered at once: the close takes up to 20 s, and the session's "closing" flag, then
+                // its leaving the list, tell the phone how it went
+                var s = hub.Session(args);
+                if (closing.Contains(s.Pid)) return new JsonObject { ["result"] = "It's already closing." };
+                _ = CloseSession(s, $"remote ({who})");
+                return new JsonObject { ["result"] = "Closing" };
             }
             case "projects": return await RemoteProjects();
             case "findSessions": return await RemoteFind(args);

@@ -201,6 +201,9 @@ static class Program
     static int Dump(string claudeDir)
     {
         using var monitor = new SessionMonitor(claudeDir);
+        monitor.Build();
+        // CPU is measured between two process scans, which come 2-6 s apart
+        Thread.Sleep(6500);
         var snap = monitor.Build();
         Console.WriteLine($"{snap.Sessions.Count} live session(s) under {claudeDir}");
         foreach (var s in snap.Sessions)
@@ -208,6 +211,7 @@ static class Program
             string build = s.Source == Cli.Claude ? $", v{s.Version}" : "";
             Console.WriteLine($"- [{s.State}] {s.Title} ({s.Project}) {s.Product} pid {s.Pid}, {s.StatusText} for {(snap.At - s.Since).TotalMinutes:0.0}m{build}");
             Console.WriteLine($"    tab titles: {string.Join(" ‖ ", s.TabTitles)}");
+            Console.WriteLine($"    uses: {(s.Usage is { } u ? $"{ResourceMeter.Format(u)} across {u.Processes} processes" : "(not measured)")}");
             if (s.Source == Cli.Claude)
             {
                 Console.WriteLine($"    version {s.Version}{(s.NeedsRestart ? $" -> {s.LatestVersion} installed, needs restart" : " (current)")}; " +

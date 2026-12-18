@@ -123,6 +123,7 @@ sealed partial class OverlayForm : Form
     int ticks, hover = -1;
     bool hoverMenu, hoverStop, pressed, dragging, pulsing, closingButton;
     int hoverRestartPid;
+    int hoverClosePid;
     Rectangle menuButton, alertPill, stopButton, paintClip;
     DateTime stopArmedUntil, stoppingUntil;
     readonly HashSet<int> restarting = new();  // pids we've asked to exit and resume
@@ -877,8 +878,17 @@ sealed partial class OverlayForm : Form
         using (var brush = new SolidBrush(dot)) g.FillEllipse(brush, icon.Right - Px(3), icon.Bottom - Px(3), Px(5), Px(5));
         x += Px(28);
 
-        // ↻ restart button, only for idle sessions on an old build that we can resume in their shell
+        // × close button while the row is hovered; ↻ restart, only for idle sessions on an old build
+        // that we can resume in their shell, sits to its left
         int rightEdge = r.Right - Px(12);
+        if (hovered && !closing.Contains(s.Pid))
+        {
+            var button = CloseButton(r);
+            bool hot = hoverClosePid == s.Pid;
+            FillRound(g, button, Px(5), Color.FromArgb(hot ? 150 : 55, Palette.Amber));
+            Draw(g, "×", fonts.Glyph, button, hot ? Color.White : Palette.AmberText, CenterText);
+            rightEdge = button.Left - Px(6);
+        }
         if (ShowRestart(s))
         {
             var button = RestartButton(r);
@@ -896,6 +906,19 @@ sealed partial class OverlayForm : Form
         Color statusColor = IsPaused(s) ? Palette.Shell : cycling ? Palette.BgShell : alert ? Palette.Amber : s.State == SessionState.Busy ? Palette.Accent : Palette.Faint;
         Draw(g, right, fonts.Small, rr, statusColor);
 
+        // what it costs: memory always, CPU once it's doing something
+        int textRight = rr.Left;
+        if (s.Usage is { } use)
+        {
+            string cost = ResourceMeter.Bytes(use.MemoryBytes) + (use.CpuPercent is >= 1 ? $" {use.CpuPercent:0}%" : "");
+            int cw = Measure(cost, fonts.Small);
+            if (rr.Left - Px(10) - cw - x > Px(90))
+            {
+                Draw(g, cost, fonts.Small, new Rectangle(rr.Left - Px(10) - cw, r.Top, cw + 1, r.Height), use.CpuPercent is >= 25 ? Palette.Amber : Palette.Faint);
+                textRight = rr.Left - Px(10) - cw;
+            }
+        }
+
         // which CLI it is (Claude goes untagged), and "update" when it runs an older build than the one
         // installed, which a restart picks up
         var tags = new List<(string Text, Color Color)>();
@@ -903,7 +926,7 @@ sealed partial class OverlayForm : Form
         if (s.NeedsRestart) tags.Add(("update", Palette.BgShell));
         int tagsWidth = tags.Sum(t => Measure(t.Text, fonts.Tag) + Px(16));
 
-        int avail = rr.Left - Px(10) - x;
+        int avail = textRight - Px(10) - x;
         int nw = Math.Max(0, Math.Min(Measure(s.Title, fonts.Name), avail - tagsWidth));
         Draw(g, s.Title, fonts.Name, new Rectangle(x, r.Top, nw, r.Height),
             s.State == SessionState.Idle && !alert ? Palette.Soft : Palette.Text);
@@ -911,19 +934,21 @@ sealed partial class OverlayForm : Form
         foreach (var (text, color) in tags)
         {
             int tagWidth = Measure(text, fonts.Tag) + Px(10);
-            if (cx + tagWidth > rr.Left - Px(6)) break;
+            if (cx + tagWidth > textRight - Px(6)) break;
             var tag = new Rectangle(cx, r.Top + (r.Height - Px(14)) / 2, tagWidth, Px(14));
             FillRound(g, tag, Px(4), Color.FromArgb(46, color));
             Draw(g, text, fonts.Tag, tag, color, CenterText);
             cx = tag.Right + Px(6);
         }
-        if (!string.Equals(s.Project, s.Title, StringComparison.OrdinalIgnoreCase) && rr.Left - Px(10) - cx > Px(40))
-            Draw(g, "· " + s.Project, fonts.Small, new Rectangle(cx, r.Top, rr.Left - Px(10) - cx, r.Height), Palette.Faint);
+        if (!string.Equals(s.Project, s.Title, StringComparison.OrdinalIgnoreCase) && textRight - Px(10) - cx > Px(40))
+            Draw(g, "· " + s.Project, fonts.Small, new Rectangle(cx, r.Top, textRight - Px(10) - cx, r.Height), Palette.Faint);
     }
 
     bool ShowRestart(SessionView s) => !IsPaused(s) && s.NeedsRestart && s.CanRestart && !restarting.Contains(s.Pid);
 
-    Rectangle RestartButton(Rectangle row) => new(row.Right - Px(36), row.Top + Px(3), Px(24), row.Height - Px(6));
+    Rectangle RestartButton(Rectangle row) => new(row.Right - Px(64), row.Top + Px(3), Px(24), row.Height - Px(6));
+
+    Rectangle CloseButton(Rectangle row) => new(row.Right - Px(36), row.Top + Px(3), Px(24), row.Height - Px(6));
 
     void PaintAttention(Graphics g, Row row)
     {
@@ -1032,14 +1057,19 @@ sealed partial class OverlayForm : Form
                           ShowRestart(rs) && RestartButton(rows[index].Bounds).Contains(e.Location)
             ? rs.Pid
             : 0;
+        int overClose = index >= 0 && rows[index].Kind == RowKind.Session && rows[index].Session is SessionView cs &&
+                        !closing.Contains(cs.Pid) && CloseButton(rows[index].Bounds).Contains(e.Location)
+            ? cs.Pid
+            : 0;
         if (index == hover && overMenu == hoverMenu && overStop == hoverStop && overPause == hoverPause && overHide == hoverHide &&
-            overRestart == hoverRestartPid) return;
+            overRestart == hoverRestartPid && overClose == hoverClosePid) return;
         hover = index;
         hoverMenu = overMenu;
         hoverStop = overStop;
         hoverPause = overPause;
         hoverHide = overHide;
         hoverRestartPid = overRestart;
+        hoverClosePid = overClose;
         Cursor = overMenu || overStop || overPause || overHide || (index >= 0 && rows[index].Kind is not RowKind.Header and not RowKind.Empty and not RowKind.Footer)
             ? Cursors.Hand
             : Cursors.Default;
@@ -1054,7 +1084,7 @@ sealed partial class OverlayForm : Form
         base.OnMouseLeave(e);
         hover = -1;
         hoverMenu = hoverStop = hoverPause = hoverHide = false;
-        hoverRestartPid = 0;
+        hoverRestartPid = hoverClosePid = 0;
         hoverDelay.Stop();
         tip.Hide(this);
         Invalidate();
@@ -1102,7 +1132,12 @@ sealed partial class OverlayForm : Form
         int index = HitIndex(e.Location);
         if (index < 0) return;
         var row = rows[index];
-        if (row.Kind == RowKind.Session && row.Session is SessionView target && ShowRestart(target) &&
+        if (row.Kind == RowKind.Session && row.Session is SessionView closeTarget && !closing.Contains(closeTarget.Pid) &&
+            CloseButton(row.Bounds).Contains(e.Location))
+        {
+            ConfirmClose(closeTarget);
+        }
+        else if (row.Kind == RowKind.Session && row.Session is SessionView target && ShowRestart(target) &&
             RestartButton(row.Bounds).Contains(e.Location))
         {
             RestartSession(target);
@@ -1179,6 +1214,10 @@ sealed partial class OverlayForm : Form
             return $"Emergency stop: presses Esc in the {working} working session{(working == 1 ? "" : "s")} " +
                    "and stops their background agents.\nClick, then click again within 3 s.";
         }
+        if (hoverClosePid != 0 && row.Session is SessionView closeTip)
+            return $"Close {closeTip.Title}: quits {closeTip.Product} and closes its tab" +
+                   (closeTip.Usage is { } freed ? $", freeing {ResourceMeter.Bytes(freed.MemoryBytes)}" : "") +
+                   ".\nResume it later from Find a session.";
         if (hoverRestartPid != 0 && row.Session is SessionView target)
             return $"Restart on {target.LatestVersion}: exits Claude and runs claude --resume in the same tab.\n" +
                    "The conversation carries on where it left off.";
@@ -1196,6 +1235,8 @@ sealed partial class OverlayForm : Form
             case RowKind.Session or RowKind.Attention or RowKind.Activity:
                 var s = row.Session!;
                 var info = new List<string> { s.Title, s.Cwd, $"pid {s.Pid} · {s.StatusText} · {s.Product} {s.Version}".TrimEnd() };
+                if (s.Usage is { } usage)
+                    info.Add($"Using {ResourceMeter.Format(usage)} across {usage.Processes} process{(usage.Processes == 1 ? "" : "es")}");
                 if (IsPaused(s)) info.Add(pause?.Find(s)?.Error ?? "Paused by you. Click Play in the header to resume.");
                 if (s.NeedsRestart)
                     info.Add($"{s.LatestVersion} is installed; " +
@@ -1339,6 +1380,8 @@ sealed partial class OverlayForm : Form
                 menu.Items.Add(s.NeedsRestart ? $"Restart on {s.LatestVersion}" : "Restart session", null, (_, _) => RestartSession(s));
             else if (s.NeedsRestart)
                 menu.Items.Add(new ToolStripMenuItem($"Restart on {s.LatestVersion} once it's idle") { Enabled = false });
+            menu.Items.Add(closing.Contains(s.Pid) ? new ToolStripMenuItem("Closing…") { Enabled = false }
+                : new ToolStripMenuItem("Close session…", null, (_, _) => ConfirmClose(s)));
             menu.Items.Add(new ToolStripSeparator());
         }
         AddActionItems(menu.Items);

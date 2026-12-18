@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -70,6 +72,7 @@ fun HomeScreen() {
     var now by remember { mutableStateOf(Instant.now()) }
     var confirmStop by remember { mutableStateOf(false) }
     var showIdle by remember { mutableStateOf(false) }
+    var closeTarget by remember { mutableStateOf<Session?>(null) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = Instant.now() } }
 
     val s = state
@@ -130,7 +133,7 @@ fun HomeScreen() {
             if (s.pauseError != null) item { Text(s.pauseError, color = Palette.Hot, fontSize = 13.sp) }
             if (s.usage.isNotEmpty()) item { UsageCard(s.usage, s.settings.pauseChoices, act, now) }
             if (s.sessions.isEmpty()) item { Text("No AI sessions running on ${s.pcName}.", color = Palette.Dim, modifier = Modifier.padding(8.dp)) }
-            items(shown, key = { it.key.tag }) { session -> SessionCard(session, now) { nav.go(Screen.Session(session.key.tag)) } }
+            items(shown, key = { it.key.tag }) { session -> SessionCard(session, now, close = { closeTarget = session }) { nav.go(Screen.Session(session.key.tag)) } }
             if (hidden > 0) item {
                 TextButton(onClick = { showIdle = true }) { Text("Show $hidden idle session${if (hidden == 1) "" else "s"}") }
             }
@@ -146,6 +149,7 @@ fun HomeScreen() {
         },
         dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
     )
+    closeTarget?.let { target -> CloseDialog(target, act) { closeTarget = null } }
 }
 
 @Composable
@@ -263,7 +267,7 @@ fun stateText(s: Session, now: Instant): String = when {
 }
 
 @Composable
-private fun SessionCard(s: Session, now: Instant, open: () -> Unit) {
+private fun SessionCard(s: Session, now: Instant, close: () -> Unit, open: () -> Unit) {
     val border = if (s.alert) Palette.Amber else Palette.Border
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (s.alert) Color(48, 40, 22) else Palette.Card)
@@ -276,8 +280,15 @@ private fun SessionCard(s: Session, now: Instant, open: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(s.title, color = Palette.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Chip(s.product, providerColor(s.source))
+            if (s.closing) Text("  closing…", color = Palette.Faint, fontSize = 12.sp)
+            else IconButton(onClick = close, modifier = Modifier.padding(start = 2.dp).size(28.dp)) {
+                Icon(Icons.Default.Close, "Close ${s.title}", tint = Palette.Faint, modifier = Modifier.size(18.dp))
+            }
         }
-        Text(stateText(s, now), color = stateColor(s), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stateText(s, now), color = stateColor(s), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            usageText(s)?.let { Text(it, color = if ((s.cpu ?: 0.0) >= 25) Palette.Amber else Palette.Faint, fontSize = 12.sp, maxLines = 1) }
+        }
         if (s.alert && s.attention != null) Text("✋ ${s.attention}", color = Palette.AmberText, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         else if (s.activity != null) Text(s.activity, color = Palette.Dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (s.items.isNotEmpty()) Text(

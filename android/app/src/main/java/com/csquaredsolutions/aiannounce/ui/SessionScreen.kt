@@ -137,6 +137,7 @@ fun SessionScreen(tag: String) {
     var now by remember { mutableStateOf(Instant.now()) }
     var menu by remember { mutableStateOf(false) }
     var confirmRestart by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
     val answer = remember(tag) { DialogState() }
 
     LaunchedEffect(Unit) { while (true) { delay(1000); now = Instant.now() } }
@@ -190,6 +191,7 @@ fun SessionScreen(tag: String) {
                         menu = false; act.run("stop", "Stopped", { session("stop", session.key) })
                     })
                     DropdownMenuItem(text = { Text("Restart…") }, enabled = session.canRestart, onClick = { menu = false; confirmRestart = true })
+                    DropdownMenuItem(text = { Text(if (session.closing) "Closing…" else "Close session…") }, enabled = !session.closing, onClick = { menu = false; confirmClose = true })
                     DropdownMenuItem(text = { Text("Dismiss alert") }, enabled = session.alert, onClick = {
                         menu = false; act.run("dismiss", null, { session("dismiss", session.key) })
                     })
@@ -240,6 +242,7 @@ fun SessionScreen(tag: String) {
         Composer(session, act) { scope.launch { delay(800); chat.refresh(app.remote, session.key); list.animateScrollToItem(0) } }
     }
 
+    if (confirmClose) CloseDialog(session, act) { confirmClose = false }
     if (confirmRestart) AlertDialog(
         onDismissRequest = { confirmRestart = false },
         title = { Text("Restart ${session.title}?") },

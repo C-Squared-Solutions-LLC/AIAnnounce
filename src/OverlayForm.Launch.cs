@@ -74,6 +74,32 @@ partial class OverlayForm
         Log.Write($"{who}: resumed {Launcher.Product(e.Cli)} {e.Id} in {e.Cwd}");
     }
 
+    // ---- closing -----------------------------------------------------------------------------
+
+    readonly HashSet<int> closing = new();
+
+    void ConfirmClose(SessionView s)
+    {
+        string what = s.IsWorking ? "It's working: the turn is stopped first. " : s.NeedsUser ? "It's waiting on you: that's dismissed first. " : "";
+        var answer = MessageBox.Show(this,
+            $"Close {s.Title}?\n\n{what}{s.Product} quits and its terminal tab closes, freeing " +
+            (s.Usage is { } u ? ResourceMeter.Bytes(u.MemoryBytes) : "what it holds") + ". You can resume it later from Find a session.",
+            "Close session · AI Announce", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (answer == DialogResult.OK) _ = CloseSession(s, "here");
+    }
+
+    // Runs the close off the UI thread; the row shows "Closing…" in its menu meanwhile.
+    async Task<string> CloseSession(SessionView s, string who)
+    {
+        if (!closing.Add(s.Pid)) return "It's already closing.";
+        Log.Write($"{who}: closing {s.Title} (pid {s.Pid})");
+        try
+        {
+            return await SessionControl.Close(s, () => monitor?.Latest.Sessions.FirstOrDefault(x => SessionPause.Same(x, s)));
+        }
+        finally { closing.Remove(s.Pid); }
+    }
+
     // ---- phone -------------------------------------------------------------------------------
 
     static T Launching<T>(Func<T> act)

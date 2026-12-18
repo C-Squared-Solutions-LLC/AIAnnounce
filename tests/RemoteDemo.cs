@@ -73,6 +73,8 @@ static class RemoteDemo
         // mutable demo state
         bool waiting = true, paused = false, notifications = true, sound = true, hideIdle = false;
         int attention = 1;
+        // closing: pid -> when its close was asked; it shows "closing" for 3 s, then leaves the list
+        var closing = new Dictionary<int, DateTime>();
         // the question on demo-1's fake terminal: which option is highlighted, and what's typed into "Other"
         int highlight = 0;
         string other = "";
@@ -104,6 +106,8 @@ static class RemoteDemo
                 ["attentionKey"] = alert ? $"{s.SessionId}-{attention}" : "", ["activity"] = activity, ["alert"] = alert,
                 ["paused"] = paused && state == "Busy", ["pauseLabel"] = paused && state == "Busy" ? "Paused for usage" : null, ["pauseError"] = null,
                 ["takesPrompt"] = state is "Idle" or "Asked", ["takesQueued"] = state == "Busy" && s.Source == Cli.Claude, ["backgroundOnly"] = false, ["canRestart"] = state == "Idle", ["restarting"] = false,
+                ["cpu"] = s.Pid switch { 4102 => 14.5, 4101 => 0.4, _ => 0.0 }, ["memory"] = s.Pid switch { 4101 => 612L << 20, 4102 => 1530L << 20, _ => 48L << 20 },
+                ["processes"] = 30, ["closing"] = closing.ContainsKey(s.Pid),
                 ["version"] = "2.1.0", ["latestVersion"] = "2.1.0", ["hasChat"] = s.TranscriptPath != null,
                 ["items"] = state == "Busy" ? new JsonArray(new JsonObject { ["kind"] = "Agent", ["label"] = "Explore", ["detail"] = "find callers", ["activity"] = null, ["started"] = now.AddSeconds(-40).ToString("o") }) : new JsonArray(),
             };
@@ -115,7 +119,8 @@ static class RemoteDemo
                         ? S(sessions[0], "Waiting", "Needs you", true, question, "question", null)
                         : S(sessions[0], "Asked", "Asked you", true, "Want me to commit?", "asked", null),
                     S(sessions[1], "Busy", "Working", false, null, null, "Editing src/api/routes.ts"),
-                    S(sessions[2], "Idle", "Idle", false, null, null, null)),
+                    S(sessions[2], "Idle", "Idle", false, null, null, null)).Where(o => !closing.TryGetValue(o!["key"]!["pid"]!.GetValue<int>(), out var at) || now - at < TimeSpan.FromSeconds(3))
+                    .Select(o => o!.DeepClone()).Aggregate(new JsonArray(), (a, o) => { a.Add(o); return a; }),
                 ["usage"] = new JsonArray(new JsonObject
                 {
                     ["provider"] = "Claude", ["name"] = "Claude", ["plan"] = "Max 20x", ["live"] = true, ["message"] = null, ["fetchedAt"] = now.ToString("o"),
@@ -203,6 +208,14 @@ static class RemoteDemo
                             ["key"] = e.Live ? Key(sessions[0]) : null,
                         });
                     result = new JsonObject { ["sessions"] = found };
+                    break;
+                }
+                case "close":
+                {
+                    var gone = hub.Session(args);
+                    closing.TryAdd(gone.Pid, DateTime.UtcNow);
+                    _ = Task.Delay(3500).ContinueWith(_ => Publish());
+                    result = new JsonObject { ["result"] = "Closing" };
                     break;
                 }
                 case "launch":
