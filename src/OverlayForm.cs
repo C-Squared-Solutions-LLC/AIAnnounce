@@ -181,6 +181,7 @@ sealed partial class OverlayForm : Form
         tray.BalloonTipClicked += (_, _) => { if (toastSession != null) TerminalFocus.Focus(toastSession.Pid, toastSession.TabTitles); };
 
         monitor = new SessionMonitor(claudeDir);
+        WarmCatalog();
         SessionView? Current(SessionView expected) => monitor.Latest.Sessions.FirstOrDefault(s => s.Pid == expected.Pid && s.ProcStart == expected.ProcStart);
         pause = new SessionPause(Current,
             (target, keys) => System.Threading.Tasks.Task.Run(() => ConsoleInput.SendSession(target, () => Current(target), keys)),
@@ -1306,6 +1307,8 @@ sealed partial class OverlayForm : Form
 
     void AddActionItems(ToolStripItemCollection items)
     {
+        AddLaunchItems(items);
+        items.Add(new ToolStripSeparator());
         items.Add(new ToolStripMenuItem(PausedCount > 0 ? $"Play — resume {PausedCount} paused sessions" : "Pause all working sessions", null, (_, _) => TogglePause())
         { Enabled = pause?.Changing != true && (PausedCount > 0 || snapshot.Sessions.Any(SessionPause.CanPause)) });
         var working = snapshot.Sessions.Where(s => s.IsWorking).ToList();

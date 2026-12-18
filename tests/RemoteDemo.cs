@@ -175,6 +175,40 @@ static class RemoteDemo
                         Line(new { type = "assistant", timestamp = DateTime.UtcNow.ToString("o"), message = new { content = new object[] { new { type = "text", text = "Got it (demo reply)." } } } }) + "\n");
                     waiting = true; attention++;
                     break;
+                case "projects":
+                    result = new JsonObject
+                    {
+                        ["root"] = @"D:\Projects",
+                        ["folders"] = new JsonArray(new[] { "AIAnnounce", "server", "docs", "mobile-app", "design-tokens", "api-gateway" }
+                            .Select(n => (JsonNode)new JsonObject { ["name"] = n, ["lastUsed"] = DateTime.UtcNow.ToString("o") }).ToArray()),
+                    };
+                    break;
+                case "findSessions":
+                {
+                    string q = Json.Str(args, "query") ?? "";
+                    var past = new (string Cli, string Product, string Id, string Title, string Prompt, string Project, int Hours, bool Live)[]
+                    {
+                        ("claude", "Claude", "demo-1", "overlay-polish", "Render the overlay and show me", "AIAnnounce", 0, true),
+                        ("claude", "Claude", "1b2c3d4e-0000-4000-8000-000000000001", "Release Helper", "tidy the build scripts", "server", 5, false),
+                        ("codex", "Codex", "01a00000-0000-7000-8000-000000000001", "Schema Migration", "write the migration", "server", 30, false),
+                        ("agy", "Gemini (agy)", "22222222-bbbb-4bbb-8bbb-000000000001", "Launch Plan", "plan the launch", "docs", 80, false),
+                    };
+                    var found = new JsonArray();
+                    foreach (var e in past.Where(e => q.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w =>
+                                 (e.Title + " " + e.Project + " " + e.Prompt).Contains(w, StringComparison.OrdinalIgnoreCase))))
+                        found.Add(new JsonObject
+                        {
+                            ["cli"] = e.Cli, ["product"] = e.Product, ["id"] = e.Id, ["title"] = e.Title, ["prompt"] = e.Prompt, ["project"] = e.Project,
+                            ["lastActive"] = DateTime.UtcNow.AddHours(-e.Hours).ToString("o"), ["running"] = e.Live,
+                            ["key"] = e.Live ? Key(sessions[0]) : null,
+                        });
+                    result = new JsonObject { ["sessions"] = found };
+                    break;
+                }
+                case "launch":
+                case "resume":
+                    result = new JsonObject { ["started"] = true };
+                    break;
                 case "pauseToggle": paused = !paused; break;
                 case "dismiss": waiting = !waiting; attention++; break;
                 case "setSetting":

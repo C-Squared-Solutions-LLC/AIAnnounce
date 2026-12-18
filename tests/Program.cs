@@ -26,6 +26,26 @@ static class Tests
         Items = agent ? new() { new ItemView { Kind = ItemKind.Agent, Label = "agent" } } : new(),
     };
 
+    static void SessionsWindowShot(string png)
+    {
+        var cat = new SessionCatalog(UserPaths.Home, Settings.Dir);
+        using var form = new SessionsForm(() => Launcher.Root(null, cat.Cached), _ => { }, () => Launcher.Folders(Launcher.Root(null, cat.Cached), cat.Cached),
+            q => cat.Search(q), _ => null, (_, _, _) => { }, _ => { }, _ => { });
+        form.Show();
+        var shot = new System.Windows.Forms.Timer { Interval = 1500 };
+        shot.Tick += (_, _) =>
+        {
+            shot.Stop();
+            using var bmp = new System.Drawing.Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height));
+            bmp.Save(png);
+            form.Close();
+        };
+        form.Shown += (_, _) => shot.Start();
+        form.FormClosed += (_, _) => System.Windows.Forms.Application.ExitThread();
+        System.Windows.Forms.Application.Run();
+    }
+
     [STAThread]
     static async Task<int> Main(string[] args)
     {
@@ -41,6 +61,66 @@ static class Tests
             var d = AIAnnounce.Remote.DialogScreen.Parse(File.ReadAllText(args[1]));
             Console.WriteLine(AIAnnounce.Remote.DialogScreen.ToJson(d, Array.Empty<System.Text.Json.Nodes.JsonObject>())
                 .ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            return 0;
+        }
+        // --catalog [words]: scan this machine's session logs and show what a search finds
+        if (args.Length >= 1 && args[0] == "--catalog")
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var cat = new SessionCatalog(UserPaths.Home, Settings.Dir);
+            cat.Refresh(force: true);
+            Console.WriteLine($"scanned in {watch.ElapsedMilliseconds} ms: " + string.Join(", ", cat.Cached.GroupBy(e => e.Cli).Select(g => $"{g.Key} {g.Count()}")));
+            watch.Restart();
+            cat.Refresh(force: true);
+            Console.WriteLine($"rescan in {watch.ElapsedMilliseconds} ms; projects root {Launcher.Root(null, cat.Cached)}");
+            foreach (var e in cat.Search(string.Join(' ', args.Skip(1)), 25))
+                Console.WriteLine($"{e.LastActive.ToLocalTime():MM-dd HH:mm}  {e.Cli,-6} {e.Project,-22} {e.Title}");
+            return 0;
+        }
+        // --sessions-window <png> [words]: the Sessions window over this machine's catalog, saved as a picture
+        if (args.Length >= 2 && args[0] == "--sessions-window")
+        {
+            var ui = new Thread(() => SessionsWindowShot(args[1]));
+            ui.SetApartmentState(ApartmentState.STA);
+            ui.Start();
+            ui.Join();
+            return 0;
+        }
+        // --stale-console <out.txt>: attach to another console and leave it, as the overlay does, then try
+        // starting a program both ways (results go to a file: this process has no console by then)
+        if (args.Length == 2 && args[0] == "--stale-console")
+        {
+            var host = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/k") { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden })!;
+            Thread.Sleep(1000);
+            var lines = new List<string>();
+            Native.FreeConsole();
+            lines.Add("attach " + Native.AttachConsole((uint)host.Id));
+            Native.FreeConsole();
+            foreach (bool shell in new[] { false, true })
+                try
+                {
+                    using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+                        { UseShellExecute = shell, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden, CreateNoWindow = !shell })!;
+                    p.WaitForExit();
+                    lines.Add($"UseShellExecute={shell}: started");
+                }
+                catch (Exception ex) { lines.Add($"UseShellExecute={shell}: {ex.GetType().Name}: {ex.Message}"); }
+            // the launcher's own way: a Windows Terminal tab through the shell, running a script that only
+            // records where it opened and exits
+            string marker = args[1] + ".tab", folder = Path.GetDirectoryName(Path.GetFullPath(args[1]))!;
+            string script = $"(Get-Location).Path | Set-Content -LiteralPath '{marker}'\nexit";
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wt.exe", Launcher.WtArguments(folder, "AI Announce launch test", "pwsh.exe", encoded))
+                    { UseShellExecute = true, WorkingDirectory = folder })?.Dispose();
+                for (int i = 0; i < 30 && !File.Exists(marker); i++) Thread.Sleep(500);
+                lines.Add(File.Exists(marker) ? "terminal tab opened in " + File.ReadAllText(marker).Trim() : "terminal tab: no marker");
+            }
+            catch (Exception ex) { lines.Add($"terminal tab: {ex.GetType().Name}: {ex.Message}"); }
+            host.Kill();
+            File.WriteAllLines(args[1], lines);
             return 0;
         }
         if (args.Contains("--menu-test-window")) { TopmostMenuChecks.RunOtherApplication(); return 0; }
@@ -233,6 +313,7 @@ static class Tests
         await AgyFeedChecks.Run(Check);
         TopmostMenuChecks.Run(Check);
         FinishChecks.Run(Check);
+        LaunchChecks.Run(Check);
         LimitGuardChecks.Run(Check);
         await RemoteChecks.Run(Check);
         Console.WriteLine($"PASS: {checks} checks (quota schemas, credentials, diagnostics, menu z-order, pause/resume, persistence, identity, races, finish alerts, limit pauses and the Claude status-line feed)");

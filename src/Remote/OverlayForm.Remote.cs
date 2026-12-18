@@ -394,6 +394,10 @@ sealed partial class OverlayForm
                 Log.Write($"remote ({who}): {(queued ? "queued" : "typed")} {text.Length} characters {(queued ? "for" : "into")} {s.Title}");
                 return new JsonObject { ["queued"] = queued };
             }
+            case "projects": return await RemoteProjects();
+            case "findSessions": return await RemoteFind(args);
+            case "launch": return await RemoteLaunch(args, who);
+            case "resume": return await RemoteResume(args, who);
             case "screen":
             {
                 var s = hub.Session(args);

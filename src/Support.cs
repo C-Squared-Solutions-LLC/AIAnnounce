@@ -117,6 +117,8 @@ sealed class Settings
     public bool RemoteInternet { get; set; }
     // A DNS name or address the router forwards to this PC, added to the pairing code.
     public string? RemotePublicHost { get; set; }
+    // Where new sessions and new project folders go; unset means the folder most sessions ran under.
+    public string? ProjectsDir { get; set; }
 
     // AIANNOUNCE_DATA_DIR moves settings, the log and caches elsewhere; the tests use it so they never
     // touch the real ones.

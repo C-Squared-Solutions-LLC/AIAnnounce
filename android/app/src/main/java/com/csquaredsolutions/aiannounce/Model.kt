@@ -235,3 +235,27 @@ data class Dialog(val lines: List<String>, val text: String, val options: List<D
         }
     }
 }
+
+// Starting sessions: the folders new ones can go in, and past conversations found by name.
+data class Projects(val root: String, val folders: List<String>) {
+    companion object {
+        fun parse(o: JSONObject?) = Projects(
+            o?.optString("root").orEmpty(),
+            o?.optJSONArray("folders").objects().map { it.optString("name") }.filter { it.isNotEmpty() },
+        )
+    }
+}
+
+data class PastSession(
+    val cli: String, val product: String, val id: String, val title: String, val prompt: String?, val project: String,
+    val lastActive: Instant?, val running: Boolean, val key: SessionKey?,
+) {
+    companion object {
+        fun parseAll(o: JSONObject?): List<PastSession> = o?.optJSONArray("sessions").objects().map {
+            PastSession(
+                it.optString("cli"), it.optString("product"), it.optString("id"), it.optString("title"), it.str("prompt"),
+                it.optString("project"), it.instant("lastActive"), it.optBoolean("running"), SessionKey.from(it.optJSONObject("key")),
+            )
+        }
+    }
+}

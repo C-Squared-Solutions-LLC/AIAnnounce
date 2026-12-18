@@ -57,6 +57,8 @@ sealed interface Screen {
     // gallery: the pictures to step through with next/previous, in the order the chat shows them
     data class Viewer(val media: Media, val gallery: List<Media> = listOf(media)) : Screen
     data object Settings : Screen
+    data object NewSession : Screen
+    data object FindSession : Screen
 }
 
 class Nav {
@@ -112,6 +114,8 @@ class MainActivity : FragmentActivity() {
             is Screen.Session -> SessionScreen(s.tag)
             is Screen.Viewer -> MediaScreen(s.media, s.gallery)
             Screen.Settings -> SettingsScreen()
+            Screen.NewSession -> NewSessionScreen()
+            Screen.FindSession -> FindSessionScreen()
         }
     }
 

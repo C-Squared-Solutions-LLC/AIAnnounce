@@ -409,7 +409,7 @@ sealed class AgyMonitor
     }
 
     // text-format protobuf escapes: \" \\ \n, and \NNN octal for each byte of non-ASCII UTF-8
-    static string Unescape(string s)
+    internal static string Unescape(string s)
     {
         if (s.IndexOf('\\') < 0) return s;
         var bytes = new List<byte>(s.Length);

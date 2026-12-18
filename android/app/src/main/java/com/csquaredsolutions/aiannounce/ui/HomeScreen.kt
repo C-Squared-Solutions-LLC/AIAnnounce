@@ -17,9 +17,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -93,6 +95,10 @@ fun HomeScreen() {
             )
             if (status != Remote.Status.Connected) IconButton(onClick = { app.remote.reconnectNow(); App.startLink(app) }) {
                 Icon(Icons.Default.Refresh, "Reconnect", tint = Palette.Soft)
+            }
+            if (status == Remote.Status.Connected) {
+                IconButton(onClick = { nav.go(Screen.FindSession) }) { Icon(Icons.Default.Search, "Find a session", tint = Palette.Soft) }
+                IconButton(onClick = { nav.go(Screen.NewSession) }) { Icon(Icons.Default.Add, "New session", tint = Palette.Soft) }
             }
             IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Settings", tint = Palette.Soft) }
         }

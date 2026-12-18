@@ -89,4 +89,22 @@ class ModelTest {
         assertTrue(offline.status.contains("last known"))
         assertEquals("Open to pair", StatusWidget.Content.of(null, Remote.Status.Unpaired, null).headline)
     }
+
+    @Test fun pastSessions() {
+        val list = PastSession.parseAll(JSONObject("""
+            {"sessions":[
+              {"cli":"claude","product":"Claude","id":"abc-1","title":"Release Helper","prompt":"tidy it","project":"alpha",
+               "lastActive":"2026-12-01T10:00:00.0000000Z","running":true,"key":{"pid":42,"procStart":7,"id":"abc-1"}},
+              {"cli":"codex","product":"Codex","id":"def-2","title":"Migration","prompt":null,"project":"beta","lastActive":"2026-11-30T09:00:00Z","running":false,"key":null}
+            ]}"""))
+        assertEquals(2, list.size)
+        assertEquals(SessionKey(42, 7, "abc-1"), list[0].key)
+        assertTrue(list[0].running)
+        assertEquals(null, list[1].prompt)
+        assertEquals(null, list[1].key)
+        assertEquals("beta", list[1].project)
+        val p = Projects.parse(JSONObject("""{"root":"D:\\Work","folders":[{"name":"alpha"},{"name":""},{"name":"beta"}]}"""))
+        assertEquals("D:\\Work", p.root)
+        assertEquals(listOf("alpha", "beta"), p.folders)
+    }
 }
