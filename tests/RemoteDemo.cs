@@ -43,6 +43,22 @@ static class RemoteDemo
                 },
             },
         }));
+        lines.Add(Line(new
+        {
+            type = "user", timestamp = DateTime.UtcNow.AddSeconds(-50).ToString("o"),
+            message = new { content = new object[] { new { type = "tool_result", tool_use_id = "t1", content = "  Determining projects to restore...\n  AIAnnounce -> bin/Release/AIAnnounce.dll\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)" } } },
+        }));
+        lines.Add(Line(new
+        {
+            type = "assistant", timestamp = DateTime.UtcNow.AddSeconds(-45).ToString("o"),
+            message = new { content = new object[] { new { type = "tool_use", id = "t2", name = "Read", input = new { file_path = "src/OverlayForm.cs" } } } },
+        }));
+        lines.Add(Line(new
+        {
+            type = "user", timestamp = DateTime.UtcNow.AddSeconds(-44).ToString("o"),
+            message = new { content = new object[] { new { type = "tool_result", tool_use_id = "t2", content = "1  using System;\n2  using System.Drawing;" } } },
+        }));
+        lines.Add(Line(new { type = "assistant", timestamp = DateTime.UtcNow.AddSeconds(-40).ToString("o"), message = new { content = new object[] { new { type = "text", text = "## Build results\n\nThe build is **clean**. Two things changed:\n\n| Area | Before | After | Notes |\n|:-----|-------:|------:|:------|\n| Overlay | 412 ms | 180 ms | `Paint` cached |\n| Startup | 1.9 s | 1.2 s | lazy *fonts* |\n| Memory | 210 MB | 188 MB | ~~leak~~ fixed |\n\n- Tests pass\n- Lint is clean\n  1. no warnings\n\n> Ready when you are.\n\n```bash\ndotnet test -c Release\n```" } } } }));
         File.WriteAllText(transcript, string.Join("\n", lines) + "\n");
 
         var sessions = new List<SessionView>

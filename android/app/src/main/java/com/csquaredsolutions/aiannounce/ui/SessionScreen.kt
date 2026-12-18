@@ -217,7 +217,12 @@ fun SessionScreen(tag: String) {
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(chat.messages.asReversed(), key = { it.id }) { m -> Message(m, loader) { nav.go(Screen.Viewer(it)) } }
+                    items(foldSteps(chat.messages).asReversed(), key = { it.key }) { row ->
+                        when (row) {
+                            is ChatRow.Said -> Message(row.m, loader) { nav.go(Screen.Viewer(it)) }
+                            is ChatRow.Steps -> StepsFold(row, loader) { nav.go(Screen.Viewer(it)) }
+                        }
+                    }
                     if (chat.loadingOlder) item { Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp)) } }
                     else if (chat.cursor == null) item { Text("Start of conversation", color = Palette.Faint, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(8.dp)) }
                 }
@@ -277,10 +282,63 @@ private fun Composer(s: Session, act: Actions, sent: () -> Unit) {
     }
 }
 
+// Tool calls, their output and system notes are for the machine; a run of them folds into one line.
+private val machineRoles = setOf("tool", "result", "system")
+
+private sealed interface ChatRow {
+    val key: String
+    data class Said(val m: ChatMessage) : ChatRow { override val key get() = m.id }
+    data class Steps(val items: List<ChatMessage>) : ChatRow { override val key get() = "steps-" + items.first().id }
+}
+
+private fun foldSteps(messages: List<ChatMessage>): List<ChatRow> {
+    val rows = ArrayList<ChatRow>()
+    var run = ArrayList<ChatMessage>()
+    fun flush() { if (run.isNotEmpty()) { rows.add(ChatRow.Steps(run)); run = ArrayList() } }
+    for (m in messages) {
+        if (m.role in machineRoles) run.add(m) else { flush(); rows.add(ChatRow.Said(m)) }
+    }
+    flush()
+    return rows
+}
+
+@Composable
+private fun StepsFold(row: ChatRow.Steps, loader: ImageLoader, open: (Media) -> Unit) {
+    var expanded by remember(row.key) { mutableStateOf(false) }
+    val calls = row.items.filter { it.role == "tool" }
+    val names = calls.mapNotNull { it.tool }.distinct()
+    val failed = row.items.any { it.error }
+    val media = row.items.flatMap { it.media }
+    val summary = buildString {
+        append(if (calls.isEmpty()) "${row.items.size} note" + (if (row.items.size == 1) "" else "s") else "${calls.size} step" + (if (calls.size == 1) "" else "s"))
+        if (names.isNotEmpty()) append(" · ").append(names.take(3).joinToString(", ")).append(if (names.size > 3) " +${names.size - 3}" else "")
+        if (failed) append(" · failed")
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { expanded = !expanded }.padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (expanded) "▾ " else "▸ ", color = Palette.Faint, fontSize = 12.sp)
+            Text(summary, color = if (failed) Palette.Hot else Palette.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (m in row.items) Message(m, loader, open)
+            }
+        } else if (media.isNotEmpty()) {
+            // pictures stay in view even when the steps that made them are folded
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (x in media) MediaThumb(x, loader) { open(x) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Message(m: ChatMessage, loader: ImageLoader, open: (Media) -> Unit) {
     val user = m.role == "user"
-    val tool = m.role == "tool" || m.tool != null
+    val tool = m.role in machineRoles || m.tool != null
     var expanded by remember(m.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         Column(
@@ -298,10 +356,11 @@ private fun Message(m: ChatMessage, loader: ImageLoader, open: (Media) -> Unit) 
                 .padding(horizontal = if (tool || user) 10.dp else 2.dp, vertical = 6.dp),
         ) {
             if (tool) Text(
-                (if (m.error) "✗ " else "▸ ") + (m.tool ?: "result"),
+                (if (m.error) "✗ " else "▸ ") + (m.tool ?: if (m.role == "system") "note" else "output"),
                 color = if (m.error) Palette.Hot else Palette.Shell, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             )
-            m.text?.let {
+            if (!tool && !user && m.text != null) MarkdownText(m.text)
+            else m.text?.let {
                 SelectionContainer {
                     Text(
                         it,
