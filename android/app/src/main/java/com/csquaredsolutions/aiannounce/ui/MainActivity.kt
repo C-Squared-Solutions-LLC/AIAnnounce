@@ -54,7 +54,8 @@ import com.csquaredsolutions.aiannounce.notify.Notifier
 sealed interface Screen {
     data object Home : Screen
     data class Session(val tag: String) : Screen
-    data class Viewer(val media: Media) : Screen
+    // gallery: the pictures to step through with next/previous, in the order the chat shows them
+    data class Viewer(val media: Media, val gallery: List<Media> = listOf(media)) : Screen
     data object Settings : Screen
 }
 
@@ -109,7 +110,7 @@ class MainActivity : FragmentActivity() {
         when (val s = nav.top) {
             Screen.Home -> HomeScreen()
             is Screen.Session -> SessionScreen(s.tag)
-            is Screen.Viewer -> MediaScreen(s.media)
+            is Screen.Viewer -> MediaScreen(s.media, s.gallery)
             Screen.Settings -> SettingsScreen()
         }
     }

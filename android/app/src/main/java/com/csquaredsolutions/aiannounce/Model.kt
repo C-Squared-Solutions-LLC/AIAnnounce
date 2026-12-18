@@ -44,6 +44,7 @@ data class Session(
     val pauseLabel: String?,
     val pauseError: String?,
     val takesPrompt: Boolean,
+    val takesQueued: Boolean, // Claude is mid-turn: a message waits in its queue until the turn ends
     val backgroundOnly: Boolean,
     val canRestart: Boolean,
     val restarting: Boolean,
@@ -145,6 +146,7 @@ data class PcState(
                 pauseLabel = o.str("pauseLabel"),
                 pauseError = o.str("pauseError"),
                 takesPrompt = o.optBoolean("takesPrompt"),
+                takesQueued = o.optBoolean("takesQueued"),
                 backgroundOnly = o.optBoolean("backgroundOnly"),
                 canRestart = o.optBoolean("canRestart"),
                 restarting = o.optBoolean("restarting"),

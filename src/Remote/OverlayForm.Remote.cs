@@ -169,6 +169,7 @@ sealed partial class OverlayForm
                 ["pauseLabel"] = paused ? PauseLabel(s) : null,
                 ["pauseError"] = pause?.Find(s)?.Error,
                 ["takesPrompt"] = s.TakesPrompt,
+                ["takesQueued"] = s.TakesQueued,
                 ["backgroundOnly"] = s.BackgroundOnly,
                 ["canRestart"] = s.CanRestart && !paused && !restarting.Contains(s.Pid),
                 ["restarting"] = restarting.Contains(s.Pid),
@@ -377,14 +378,21 @@ sealed partial class OverlayForm
                 text = new string(text.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Where(c => !char.IsControl(c)).ToArray()).Trim();
                 if (text.Length == 0) throw new RemoteRefusal("Nothing to send.");
                 if (text.Length > 8000) throw new RemoteRefusal("That's too long to type into a terminal (8,000 characters max).");
-                if (!s.TakesPrompt) throw new RemoteRefusal(s.State == SessionState.Waiting
+                if (!s.TakesPrompt && !s.TakesQueued) throw new RemoteRefusal(s.State == SessionState.Waiting
                     ? "It's waiting on a prompt in the terminal. Answer that first."
                     : "This session is working. Wait for it to finish, or stop it first.");
-                Log.Write($"remote ({who}): typed {text.Length} characters into {s.Title}");
-                bool ok = await Task.Run(() => ConsoleInput.SendSession(s, () => monitor?.Latest.Sessions.FirstOrDefault(x => SessionPause.Same(x, s)),
-                    SessionPause.Prompt(s.Source, text)));
+                SessionView? Live() => monitor?.Latest.Sessions.FirstOrDefault(x => SessionPause.Same(x, s));
+                // The state can flip between the check and the typing: if one way is refused, try the other once.
+                bool queued = !s.TakesPrompt;
+                bool ok = await Task.Run(() => ConsoleInput.SendSession(s, Live, queued ? SessionPause.Queued(text) : SessionPause.Prompt(s.Source, text)));
+                if (!ok && Live() is SessionView now && (now.TakesPrompt || now.TakesQueued) && now.TakesQueued != queued)
+                {
+                    queued = now.TakesQueued;
+                    ok = await Task.Run(() => ConsoleInput.SendSession(s, Live, queued ? SessionPause.Queued(text) : SessionPause.Prompt(s.Source, text)));
+                }
                 if (!ok) throw new RemoteRefusal("Couldn't reach that terminal.");
-                return null;
+                Log.Write($"remote ({who}): {(queued ? "queued" : "typed")} {text.Length} characters {(queued ? "for" : "into")} {s.Title}");
+                return new JsonObject { ["queued"] = queued };
             }
             case "screen":
             {

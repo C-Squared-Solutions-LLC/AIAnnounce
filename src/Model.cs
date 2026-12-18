@@ -55,6 +55,9 @@ sealed class SessionView
     public bool NeedsRestart => LatestVersion != null;
     public bool IsWorking => State == SessionState.Busy;
     public bool TakesPrompt => State is SessionState.Idle or SessionState.Asked || BackgroundOnly;
+    // Claude queues what's typed mid-turn and sends it when the turn ends; typing must not use
+    // Esc or Ctrl+C to clear the composer then, because those interrupt the turn.
+    public bool TakesQueued => !TakesPrompt && Source == Cli.Claude && State == SessionState.Busy;
     // only from a shell prompt we can type the resume command into, and never mid-turn
     public bool CanRestart => Source == Cli.Claude && State == SessionState.Idle && ShellPid != 0 && SessionControl.IsShell(ShellExe);
     public string Product => Source switch { Cli.Codex => "Codex", Cli.Agy => "Gemini (agy)", _ => "Claude Code" };

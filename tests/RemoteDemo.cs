@@ -21,6 +21,9 @@ static class RemoteDemo
         while (repo.Length > 3 && !File.Exists(Path.Combine(repo, "AIAnnounce.csproj"))) repo = Path.GetDirectoryName(repo)!;
         string image = Path.Combine(dir, "overlay.png");
         File.Copy(Path.Combine(repo, "docs", "overlay.png"), image, true);
+        // a second picture, so the phone's viewer has a next and a previous
+        string variant = Path.Combine(dir, "overlay-mirrored.png");
+        using (var bmp = new System.Drawing.Bitmap(image)) { bmp.RotateFlip(System.Drawing.RotateFlipType.RotateNoneFlipX); bmp.Save(variant); }
         string video = Path.Combine(dir, "clip.mp4");
         string transcript = Path.Combine(dir, "chat.jsonl");
         var lines = new List<string>();
@@ -38,7 +41,7 @@ static class RemoteDemo
             {
                 content = new object[]
                 {
-                    new { type = "text", text = $"Rendered it to {image}" + (File.Exists(video) ? $" and recorded {video}" : "") + ". Want me to commit?" },
+                    new { type = "text", text = $"Rendered it to {image} with a mirrored take at {variant}" + (File.Exists(video) ? $" and recorded {video}" : "") + ". Want me to commit?" },
                     new { type = "tool_use", id = "t1", name = "Bash", input = new { command = "dotnet build -c Release", description = "Build" } },
                 },
             },
@@ -100,7 +103,7 @@ static class RemoteDemo
                 ["since"] = now.AddSeconds(-95).ToString("o"), ["attention"] = attn, ["attentionKind"] = kind,
                 ["attentionKey"] = alert ? $"{s.SessionId}-{attention}" : "", ["activity"] = activity, ["alert"] = alert,
                 ["paused"] = paused && state == "Busy", ["pauseLabel"] = paused && state == "Busy" ? "Paused for usage" : null, ["pauseError"] = null,
-                ["takesPrompt"] = state is "Idle" or "Asked", ["backgroundOnly"] = false, ["canRestart"] = state == "Idle", ["restarting"] = false,
+                ["takesPrompt"] = state is "Idle" or "Asked", ["takesQueued"] = state == "Busy" && s.Source == Cli.Claude, ["backgroundOnly"] = false, ["canRestart"] = state == "Idle", ["restarting"] = false,
                 ["version"] = "2.1.0", ["latestVersion"] = "2.1.0", ["hasChat"] = s.TranscriptPath != null,
                 ["items"] = state == "Busy" ? new JsonArray(new JsonObject { ["kind"] = "Agent", ["label"] = "Explore", ["detail"] = "find callers", ["activity"] = null, ["started"] = now.AddSeconds(-40).ToString("o") }) : new JsonArray(),
             };

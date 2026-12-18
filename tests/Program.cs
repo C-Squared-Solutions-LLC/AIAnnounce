@@ -89,6 +89,15 @@ static class Tests
 
         string dir = Path.Combine(Path.GetTempPath(), "AIAnnounce-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
+        // Queueing a message for a working Claude: allowed, and typed without the keys that interrupt it.
+        Check(Session(1, Cli.Claude, SessionState.Busy) is { TakesQueued: true, TakesPrompt: false }, "A working Claude session takes a queued message");
+        Check(!Session(1, Cli.Codex, SessionState.Busy).TakesQueued && !Session(1, Cli.Agy, SessionState.Busy).TakesQueued, "Only Claude queues messages mid-turn");
+        Check(!Session(1, Cli.Claude, SessionState.Waiting).TakesQueued, "A session waiting on a dialog doesn't take a queued message");
+        Check(!Session(1, Cli.Claude, SessionState.Idle).TakesQueued, "An idle session takes a prompt, not a queued one");
+        var queuedKeys = SessionPause.Queued("next step").ToList();
+        Check(!queuedKeys.Contains(ConsoleInput.Escape) && !queuedKeys.Contains(ConsoleInput.Ctrl('c')) && queuedKeys[^1].Equals(ConsoleInput.Enter),
+            "A queued message is typed without Esc or Ctrl+C and ends with Enter");
+
         var live = new Dictionary<int, SessionView>
         {
             [1] = Session(1, Cli.Claude, SessionState.Busy),

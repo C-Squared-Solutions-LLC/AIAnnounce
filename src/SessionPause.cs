@@ -188,6 +188,14 @@ sealed class SessionPause
         yield return ConsoleInput.Enter;
     }
 
+    // A message for Claude to send after its current turn: no Esc or Ctrl+C, which would stop it.
+    internal static IEnumerable<ConsoleInput.Stroke> Queued(string text)
+    {
+        foreach (var stroke in ConsoleInput.Text(text)) yield return stroke;
+        yield return ConsoleInput.Pause(400);
+        yield return ConsoleInput.Enter;
+    }
+
     void Save()
     {
         try

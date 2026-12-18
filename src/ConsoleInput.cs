@@ -59,7 +59,10 @@ static class ConsoleInput
         {
             if (!Processes.IsAlive(expected.Pid, expected.ProcStart) || current() is not SessionView live || !SessionPause.Same(expected, live)) return false;
             var keys = strokes.ToList();
-            if (keys.Contains(Enter) && !live.TakesPrompt) return false;
+            // A prompt goes in when the composer is free, or queues while Claude works, but then
+            // without the Esc/Ctrl+C that clear an idle composer: those would interrupt the turn.
+            if (keys.Contains(Enter) && !live.TakesPrompt
+                && !(live.TakesQueued && !keys.Contains(Escape) && !keys.Contains(Ctrl('c')))) return false;
             if (keys.Contains(Ctrl('x')) && (live.Source != Cli.Claude || !live.Items.Any(i => i.Kind == ItemKind.Agent))) return false;
             return Send(expected.Pid, keys);
         }

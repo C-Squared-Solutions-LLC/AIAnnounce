@@ -200,7 +200,12 @@ fun SessionScreen(tag: String) {
             }
         }
 
-        if (session.alert || session.waiting) AnswerCard(session, answer, act, loader, { nav.go(Screen.Viewer(it)) }) {
+        // every picture in the chat, oldest first, then the question's own: what next/previous steps through
+        val pictures = remember(chat.messages, answer.dialog) {
+            (chat.messages.flatMap { it.media } + (answer.dialog?.media ?: emptyList())).filter { it.kind == "image" }.distinctBy { it.ref }
+        }
+        val view: (Media) -> Unit = { m -> nav.go(Screen.Viewer(m, if (m.kind == "image") pictures else listOf(m))) }
+        if (session.alert || session.waiting) AnswerCard(session, answer, act, loader, view) {
             scope.launch { delay(800); chat.refresh(app.remote, session.key) }
         }
         session.pauseError?.let { Text(it, color = Palette.Hot, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -219,8 +224,8 @@ fun SessionScreen(tag: String) {
                 ) {
                     items(foldSteps(chat.messages).asReversed(), key = { it.key }) { row ->
                         when (row) {
-                            is ChatRow.Said -> Message(row.m, loader) { nav.go(Screen.Viewer(it)) }
-                            is ChatRow.Steps -> StepsFold(row, loader) { nav.go(Screen.Viewer(it)) }
+                            is ChatRow.Said -> Message(row.m, loader, view)
+                            is ChatRow.Steps -> StepsFold(row, loader, view)
                         }
                     }
                     if (chat.loadingOlder) item { Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp)) } }
@@ -256,6 +261,7 @@ private fun Composer(s: Session, act: Actions, sent: () -> Unit) {
     val hint = when {
         s.paused -> "Paused. Press Play first"
         s.takesPrompt -> "Message ${s.title}"
+        s.takesQueued -> "Queue a message for after this turn"
         s.waiting -> "Answer the prompt above first"
         else -> "Working… stop it to type"
     }
@@ -273,11 +279,13 @@ private fun Composer(s: Session, act: Actions, sent: () -> Unit) {
         IconButton(
             onClick = {
                 val t = text.trim()
-                act.run("send", null, { session("send", s.key) { put("text", t) } }) { text = ""; sent() }
+                val done = if (s.takesPrompt) null else "Queued. Claude sends it when this turn ends."
+                act.run("send", done, { session("send", s.key) { put("text", t) } }) { text = ""; sent() }
             },
-            enabled = text.isNotBlank() && s.takesPrompt && !s.paused && !busy,
+            enabled = text.isNotBlank() && (s.takesPrompt || s.takesQueued) && !s.paused && !busy,
         ) {
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp)) else Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (s.takesPrompt) Palette.Accent else Palette.Faint)
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp))
+            else Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (s.takesPrompt || s.takesQueued) Palette.Accent else Palette.Faint)
         }
     }
 }
