@@ -49,8 +49,9 @@ data class PairingInfo(val pc: String, val hosts: List<String>, val port: Int, v
 data class Connection(val pc: String, val hosts: List<String>, val port: Int, val pin: String, val deviceId: String, val token: String)
 
 // The token is encrypted with an AES key that never leaves the Android Keystore.
-class SecureStore(context: Context) {
-    private val prefs = context.getSharedPreferences("connection", Context.MODE_PRIVATE)
+// One per paired PC; the first PC keeps the file it had before there could be several.
+class SecureStore(context: Context, id: String) {
+    private val prefs = context.getSharedPreferences(if (id == "main") "connection" else "connection_$id", Context.MODE_PRIVATE)
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

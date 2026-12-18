@@ -50,6 +50,7 @@ const app = {
   drafts: new Map(),// tag -> what's typed in the message box
   last: new Map(),  // tag -> the state, since and attention the chat was last read for
   asks: new Map(),  // tag -> the state and prompt the dialog was last read for
+  presets: [],      // [{name, commands}] from the PC's settings
 };
 
 const tagOf = (key) => `${key.pid}:${key.procStart}:${key.id}`;
@@ -114,6 +115,7 @@ function setState(state) {
   const before = app.active;
   const index = app.sessions.findIndex((s) => s.tag === before);
   app.sessions = (state.sessions || []).map((s) => Object.assign(s, { tag: tagOf(s.key) }));
+  app.presets = state.presets || [];
   if (app.want && app.sessions.some((s) => s.tag === app.want)) { app.active = app.want; app.want = null; }
   if (!app.sessions.some((s) => s.tag === app.active)) {
     // the shown session ended: its neighbour takes its place
@@ -246,7 +248,8 @@ function renderHead() {
   if (!s || !pane) return;
   const head = pane.head;
   const sig = [s.tag, s.title, s.product, s.project, s.state, s.statusText, s.paused, s.pauseLabel, s.restarting, usage(s), s.cpu >= 25,
-    s.processes, s.alert, s.canRestart, s.closing, menuOpen].join("|");
+    s.processes, s.alert, s.canRestart, s.closing, menuOpen, s.model, s.effort, s.preset, s.switching, s.takesPrompt,
+    app.presets.map((p) => p.name + "=" + p.commands.join(";")).join(",")].join("|");
   if (head.dataset.sig === sig) return;
   head.dataset.sig = sig;
   head.replaceChildren();
@@ -255,9 +258,11 @@ function renderHead() {
   const sub = el("div", "head-sub");
   const state = el("span", "state ago", stateText(s));
   state.style.color = `var(--${{ ok: "ok", busy: "accent", amber: "amber", shell: "shell", faint: "faint" }[stateClass(s)]})`;
-  sub.append(`${s.product} · `, state, s.project ? ` · ${s.project}` : "");
+  const model = s.model ? ` · ${s.model}${s.effort ? " · " + s.effort : ""}` : "";
+  sub.append(`${s.product}${model} · `, state, s.project ? ` · ${s.project}` : "");
   text.append(sub);
   head.append(text);
+  if (s.source === "Claude" && app.presets.length) head.append(presetSwitch(s));
   const u = usage(s);
   if (u) {
     const use = el("span", "head-usage" + (s.cpu >= 25 ? " hot" : ""), u);
@@ -286,6 +291,21 @@ function renderHead() {
 }
 
 document.addEventListener("click", () => { if (menuOpen) { menuOpen = false; renderHead(); } });
+
+// One button per model preset; the session's current one is lit. A click types that preset's
+// commands into the terminal, so it only goes while the session is idle.
+function presetSwitch(s) {
+  const box = el("div", "presets");
+  const idle = s.takesPrompt && !s.paused && !s.switching && !s.closing && !s.restarting;
+  for (const p of app.presets) {
+    const on = p.name === s.preset;
+    const b = button("preset" + (on ? " on" : ""), p.name, () => run(() => ask("preset", s, { name: p.name }), `Switched to ${p.name}`),
+      (idle ? "" : s.switching ? "Switching…\n" : "Switch once it's idle.\n") + p.commands.join("\n"));
+    b.disabled = !idle;
+    box.append(b);
+  }
+  return box;
+}
 
 function confirmClose(s) {
   if (!s || s.closing) return;

@@ -47,6 +47,8 @@ sealed class SessionView
     public int ShellPid { get; init; }            // the shell it was started from, 0 if unknown
     public string? ShellExe { get; init; }
     public string? LatestVersion { get; init; }   // newest build installed, when newer than Version
+    public string? Model { get; init; }           // Claude only: "Opus 5.5"
+    public string? Effort { get; init; }          // Claude only, once /effort has been seen: "max"
     // Claude's "shell" status: the turn is over and only a background command is still running.
     // Shown as working, but the composer takes a prompt and Esc has nothing to interrupt.
     public bool BackgroundOnly { get; init; }

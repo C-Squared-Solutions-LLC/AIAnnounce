@@ -119,6 +119,10 @@ sealed class Settings
     public string? RemotePublicHost { get; set; }
     // Where new sessions and new project folders go; unset means the folder most sessions ran under.
     public string? ProjectsDir { get; set; }
+    // Named sets of slash commands that switch a Claude session's model; unset means the defaults.
+    public List<ModelPreset>? ModelPresets { get; set; }
+
+    public List<ModelPreset> Presets() => ModelPresets ?? ModelSwitch.Defaults();
 
     // AIANNOUNCE_DATA_DIR moves settings, the log and caches elsewhere; the tests use it so they never
     // touch the real ones.

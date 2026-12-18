@@ -54,6 +54,10 @@ data class Session(
     val version: String?,
     val latestVersion: String?,
     val hasChat: Boolean,
+    val model: String? = null,    // "Opus 5.5"
+    val effort: String? = null,   // known once /effort has run
+    val preset: String? = null,   // the PC's preset this session is on
+    val switching: Boolean = false,
     val items: List<Item>,
 ) {
     val working get() = state == "Busy"
@@ -70,6 +74,9 @@ data class LimitHit(val provider: String, val name: String, val label: String, v
 data class Login(val id: String, val email: String?, val name: String?, val org: String?, val plan: String?, val active: Boolean, val expired: Boolean) {
     val title get() = email ?: name ?: "Claude account"
 }
+
+// A named set of slash commands on the PC; the phone sends the name, the PC types the commands.
+data class Preset(val name: String, val commands: List<String>)
 
 data class PcSettings(
     val notifications: Boolean, val sound: Boolean, val finishedNotify: Boolean, val finishedSound: Boolean,
@@ -88,6 +95,7 @@ data class PcState(
     val pauseError: String?,
     val settings: PcSettings,
     val logins: List<Login>,
+    val presets: List<Preset> = emptyList(),
 ) {
     val alerts get() = sessions.filter { it.alert }
     val working get() = sessions.count { it.working && !it.paused }
@@ -125,6 +133,9 @@ data class PcState(
                 logins = o.optJSONArray("logins").objects().map {
                     Login(it.optString("id"), it.str("email"), it.str("name"), it.str("org"), it.str("plan"), it.optBoolean("active"), it.optBoolean("expired"))
                 },
+                presets = o.optJSONArray("presets").objects().map { p ->
+                    Preset(p.optString("name"), p.optJSONArray("commands")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList())
+                }.filter { it.name.isNotEmpty() },
             )
         }
 
@@ -159,6 +170,10 @@ data class PcState(
                 version = o.str("version"),
                 latestVersion = o.str("latestVersion"),
                 hasChat = o.optBoolean("hasChat"),
+                model = o.str("model"),
+                effort = o.str("effort"),
+                preset = o.str("preset"),
+                switching = o.optBoolean("switching"),
                 items = o.optJSONArray("items").objects().map {
                     Item(it.optString("kind"), it.optString("label"), it.str("detail"), it.str("activity"), it.instant("started"))
                 },

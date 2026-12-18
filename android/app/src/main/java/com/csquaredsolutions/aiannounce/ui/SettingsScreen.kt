@@ -58,6 +58,7 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val activity = context as? MainActivity
     val app = App.of(context)
+    val nav = LocalNav.current
     val prefs = app.prefs
     val state by app.remote.state.collectAsState()
     val status by app.remote.status.collectAsState()
@@ -139,6 +140,10 @@ fun SettingsScreen() {
             }
 
             Section("Connection")
+            ClickRow("Pair another PC", "Run sessions on several PCs: each keeps its own link, and alerts come from all of them") {
+                app.pcs.pairAnother()
+                nav.home()
+            }
             SwitchRow("Stay connected in the background", "Alerts arrive within seconds. Shows a quiet ongoing notification.", prefs.keepConnected) {
                 prefs.keepConnected = it
                 if (it) App.startLink(context) else context.stopService(Intent(context, com.csquaredsolutions.aiannounce.notify.RemoteService::class.java))
@@ -224,7 +229,7 @@ fun SettingsScreen() {
                 )
             }
             Text("Remove other phones from the PC: Phone access → Paired phones.", color = Palette.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            ClickRow("Unpair this phone", "Forgets the PC here and revokes this phone's token on the PC") { confirmUnpair = true }
+            ClickRow("Unpair from ${app.remote.name}", "Forgets this PC here and revokes this phone's token on it. Other PCs stay paired.") { confirmUnpair = true }
 
             Section("About")
             Text(
@@ -285,12 +290,16 @@ fun SettingsScreen() {
     }
     if (confirmUnpair) AlertDialog(
         onDismissRequest = { confirmUnpair = false },
-        title = { Text("Unpair this phone?") },
-        text = { Text("You'll need to scan a new pairing code on the PC to connect again.") },
+        title = { Text("Unpair from ${app.remote.name}?") },
+        text = { Text("You'll need to scan a new pairing code on that PC to connect to it again.") },
         confirmButton = {
             TextButton(onClick = {
                 confirmUnpair = false
-                act.run("unpair", null, { runCatching { request("unpairSelf") }; null }) { app.remote.forget(); context.stopService(Intent(context, com.csquaredsolutions.aiannounce.notify.RemoteService::class.java)) }
+                act.run("unpair", null, { runCatching { request("unpairSelf") }; null }) {
+                    app.pcs.remove(app.remote)
+                    if (!app.pcs.paired) context.stopService(Intent(context, com.csquaredsolutions.aiannounce.notify.RemoteService::class.java))
+                    nav.home()
+                }
             }) { Text("Unpair", color = Palette.Hot) }
         },
         dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text("Cancel") } },

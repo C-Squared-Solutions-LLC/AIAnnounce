@@ -21,6 +21,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import com.csquaredsolutions.aiannounce.PcState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -28,6 +31,7 @@ import org.json.JSONObject
 
 // Holds the link to the PC open while the app is in the background, so a session that needs you
 // reaches the phone within a second or two. Its own notification is the minimum Android allows.
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RemoteService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watcher: Job? = null
@@ -39,27 +43,34 @@ class RemoteService : Service() {
         val notification = app.notifier.serviceNotification("Connecting…")
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
         ServiceCompat.startForeground(this, Notifier.SERVICE_ID, notification, type)
-        if (app.remote.connection == null || !app.prefs.keepConnected) {
+        if (!app.pcs.paired || !app.prefs.keepConnected) {
             stopSelf()
             return START_NOT_STICKY
         }
-        app.remote.start()
+        app.pcs.startAll()
         if (watcher == null) watcher = scope.launch {
-            combine(app.remote.status, app.remote.state) { st, s -> st to s }.collect { (st, s) ->
-                val text = when (st) {
-                    Remote.Status.Connected -> {
-                        val alerts = s?.alerts?.size ?: 0
-                        val working = s?.working ?: 0
-                        "${s?.pcName ?: "PC"} · " + (if (alerts > 0) "$alerts need${if (alerts == 1) "s" else ""} you · " else "") + "$working working"
-                    }
-                    Remote.Status.Connecting -> "Connecting to ${app.remote.connection?.pc ?: "PC"}…"
-                    Remote.Status.Offline -> "Can't reach ${app.remote.connection?.pc ?: "PC"}, retrying"
-                    Remote.Status.Unpaired -> { stopSelf(); "Not paired" }
-                }
+            // one line for all the PCs: "DESK · 1 needs you · 2 working  ·  LAPTOP · offline"
+            app.pcs.list.flatMapLatest { list ->
+                if (list.isEmpty()) flowOf(emptyList())
+                else combine(list.map { r -> combine(r.status, r.state) { st, s -> Triple(r, st, s) } }) { it.toList() }
+            }.collect { all ->
+                if (all.isEmpty()) { stopSelf(); return@collect }
+                val text = all.joinToString("  ·  ") { (r, st, s) -> line(r, st, s, all.size == 1) }
                 NotificationManagerCompat.from(this@RemoteService).notify(Notifier.SERVICE_ID, app.notifier.serviceNotification(text))
             }
         }
         return START_STICKY
+    }
+
+    private fun line(r: Remote, st: Remote.Status, s: PcState?, only: Boolean): String = when (st) {
+        Remote.Status.Connected -> {
+            val alerts = s?.alerts?.size ?: 0
+            val working = s?.working ?: 0
+            "${r.name} · " + (if (alerts > 0) "$alerts need${if (alerts == 1) "s" else ""} you · " else "") + "$working working"
+        }
+        Remote.Status.Connecting -> if (only) "Connecting to ${r.name}…" else "${r.name} · connecting"
+        Remote.Status.Offline -> if (only) "Can't reach ${r.name}, retrying" else "${r.name} · offline"
+        Remote.Status.Unpaired -> "${r.name} · not paired"
     }
 
     override fun onDestroy() {
@@ -82,22 +93,24 @@ class ActionReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 App.startLink(context)
-                withTimeoutOrNull(12_000) { app.remote.status.first { it == Remote.Status.Connected } }
+                // the PC the notification came from; the one on screen for the widget's button
+                val remote = app.pcs.get(intent.getStringExtra(Notifier.EXTRA_PC)) ?: app.remote
+                withTimeoutOrNull(12_000) { remote.status.first { it == Remote.Status.Connected } }
                 delay(300)  // the first state arrives right after connecting
                 when (intent.action) {
                     Notifier.ACTION_ANSWER -> {
                         val key = SessionKey.parse(intent.getStringExtra(Notifier.EXTRA_SESSION)) ?: return@launch
                         val keys = intent.getStringArrayExtra(Notifier.EXTRA_KEYS) ?: return@launch
-                        app.remote.session("keys", key) { put("keys", JSONArray(keys.toList())) }
+                        remote.session("keys", key) { put("keys", JSONArray(keys.toList())) }
                         app.notifier.cancel(intent.getIntExtra(Notifier.EXTRA_NOTIFICATION, 0))
                     }
                     Notifier.ACTION_REPLY -> {
                         val key = SessionKey.parse(intent.getStringExtra(Notifier.EXTRA_SESSION)) ?: return@launch
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.REPLY_KEY)?.toString() ?: return@launch
-                        app.remote.session("send", key) { put("text", text) }
+                        remote.session("send", key) { put("text", text) }
                         app.notifier.cancel(intent.getIntExtra(Notifier.EXTRA_NOTIFICATION, 0))
                     }
-                    Notifier.ACTION_PAUSE -> app.remote.request("pauseToggle", JSONObject())
+                    Notifier.ACTION_PAUSE -> remote.request("pauseToggle", JSONObject())
                 }
             } catch (e: Exception) {
                 android.util.Log.w("AIAnnounce", "action failed: ${e.message}")

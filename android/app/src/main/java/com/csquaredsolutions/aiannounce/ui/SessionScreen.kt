@@ -33,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +64,7 @@ import coil.compose.AsyncImage
 import com.csquaredsolutions.aiannounce.App
 import com.csquaredsolutions.aiannounce.ChatMessage
 import com.csquaredsolutions.aiannounce.Media
+import com.csquaredsolutions.aiannounce.Preset
 import com.csquaredsolutions.aiannounce.Session
 import com.csquaredsolutions.aiannounce.SessionKey
 import com.csquaredsolutions.aiannounce.net.Remote
@@ -182,7 +184,8 @@ fun SessionScreen(tag: String) {
 
     val loader = rememberImageLoader()
     Column(Modifier.fillMaxSize().imePadding()) {
-        TopBar(session.title, "${session.product} · ${stateText(session, now)}") {
+        val model = session.model?.let { " · $it" + (session.effort?.let { e -> " · $e" } ?: "") } ?: ""
+        TopBar(session.title, "${session.product}$model · ${stateText(session, now)}") {
             Dot(stateColor(session))
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Palette.Soft) }
@@ -239,6 +242,7 @@ fun SessionScreen(tag: String) {
             }
         }
 
+        if (session.source == "Claude" && state?.presets?.isNotEmpty() == true) PresetRow(session, state!!.presets, act)
         Composer(session, act) { scope.launch { delay(800); chat.refresh(app.remote, session.key); list.animateScrollToItem(0) } }
     }
 
@@ -250,6 +254,37 @@ fun SessionScreen(tag: String) {
         confirmButton = { TextButton(onClick = { confirmRestart = false; act.run("restart", "Restarting", { session("restart", session.key) }) }) { Text("Restart") } },
         dismissButton = { TextButton(onClick = { confirmRestart = false }) { Text("Cancel") } },
     )
+}
+
+// One chip per model preset; the session's current one is filled. Tapping types its commands into
+// the terminal on the PC, so it only goes while the session is idle.
+@Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+private fun PresetRow(s: Session, presets: List<Preset>, act: Actions) {
+    val idle = s.takesPrompt && !s.paused && !s.switching && !s.closing && !s.restarting && act.busy.value == null
+    Row(
+        Modifier.fillMaxWidth().background(Palette.Header).padding(start = 12.dp, end = 8.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            when {
+                s.switching -> "Switching…"
+                !s.takesPrompt -> "Model · switch when idle"
+                else -> "Model"
+            },
+            color = Palette.Faint, fontSize = 12.sp, modifier = Modifier.weight(1f),
+        )
+        for (p in presets) {
+            val on = p.name == s.preset
+            FilterChip(
+                selected = on,
+                onClick = { act.run("preset", "Switched to ${p.name}", { session("preset", s.key) { put("name", p.name) } }) },
+                label = { Text(p.name, fontSize = 13.sp) },
+                enabled = idle,
+            )
+        }
+    }
 }
 
 @Composable

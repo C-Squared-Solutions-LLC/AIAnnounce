@@ -20,19 +20,19 @@ class StatusWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val app = App.of(context)
         last = null
-        refresh(context, app.remote.state.value, app.remote.status.value)
+        refresh(context, app.remote, app.remote.state.value, app.remote.status.value)
         App.startLink(context)
     }
 
     companion object {
         @Volatile private var last: String? = null
 
-        fun refresh(context: Context, state: PcState?, status: Remote.Status) {
+        fun refresh(context: Context, remote: Remote, state: PcState?, status: Remote.Status) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, StatusWidget::class.java))
             if (ids.isEmpty()) return
-            val c = Content.of(state, status, App.of(context).remote.connection?.pc)
-            val signature = c.toString()
+            val c = Content.of(state, status, remote.connection?.pc)
+            val signature = remote.id + c.toString()
             if (signature == last) return
             last = signature
             val views = RemoteViews(context.packageName, R.layout.widget_status)
@@ -46,12 +46,12 @@ class StatusWidget : AppWidgetProvider() {
             val open = PendingIntent.getActivity(
                 context, 0,
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .apply { c.alertTag?.let { putExtra(Notifier.EXTRA_SESSION, it) } },
+                    .apply { putExtra(Notifier.EXTRA_PC, remote.id); c.alertTag?.let { putExtra(Notifier.EXTRA_SESSION, it) } },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             views.setOnClickPendingIntent(R.id.widget_root, open)
             val pause = PendingIntent.getBroadcast(
-                context, 1, Intent(context, ActionReceiver::class.java).setAction(Notifier.ACTION_PAUSE),
+                context, 1, Intent(context, ActionReceiver::class.java).setAction(Notifier.ACTION_PAUSE).putExtra(Notifier.EXTRA_PC, remote.id),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             views.setOnClickPendingIntent(R.id.widget_pause, pause)

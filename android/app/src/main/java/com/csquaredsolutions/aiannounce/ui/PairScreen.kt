@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,8 +61,10 @@ fun PairScreen() {
         working = true
         error = null
         scope.launch {
-            error = app.remote.pair(info, Remote.deviceName())
+            val remote = app.remote
+            error = remote.pair(info, Remote.deviceName())
             working = false
+            if (error == null) app.pcs.paired(remote)
         }
     }
 
@@ -71,12 +74,20 @@ fun PairScreen() {
         Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
-        Text("AI Announce", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Watch your Claude, Codex and agy sessions from your phone, answer them, and get told when one needs you.",
-            color = Palette.Soft,
-        )
+        val others = app.pcs.list.collectAsState().value.filter { it != app.remote }
+        if (others.isNotEmpty()) {
+            // pairing another PC (or one that dropped this phone): the paired ones are a tap away
+            TextButton(onClick = { app.pcs.cancelPairing() }) { Text("← Back to ${others.first().name}") }
+            Text("Pair another PC", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Each PC keeps its own link. Alerts come from all of them, and the PC chips on the home screen switch between them.", color = Palette.Soft)
+        } else {
+            Spacer(Modifier.height(24.dp))
+            Text("AI Announce", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Watch your Claude, Codex and agy sessions from your phone, answer them, and get told when one needs you.",
+                color = Palette.Soft,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text("On your PC", color = Palette.Accent, fontWeight = FontWeight.SemiBold)
         Text(

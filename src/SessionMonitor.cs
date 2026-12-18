@@ -337,6 +337,8 @@ sealed class SessionMonitor : IDisposable
             ShellPid = parentShell.Pid,
             ShellExe = parentShell.Exe,
             LatestVersion = latestVersion,
+            Model = t.Model,
+            Effort = t.Effort,
         };
     }
 

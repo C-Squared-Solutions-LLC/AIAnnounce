@@ -1,5 +1,9 @@
 package com.csquaredsolutions.aiannounce.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +64,35 @@ import com.csquaredsolutions.aiannounce.net.Remote
 import kotlinx.coroutines.delay
 import java.time.Instant
 
+// With two or more PCs paired: one chip each, lit for the PC on screen, with its link's colour and
+// how many of its sessions need you. The others stay connected, so their counts stay live.
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PcChips() {
+    val app = App.of(LocalContext.current)
+    val nav = LocalNav.current
+    val pcs by app.pcs.list.collectAsState()
+    if (pcs.size < 2) return
+    Row(
+        Modifier.fillMaxWidth().background(Palette.Header).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (r in pcs) key(r.id) {
+            val st by r.status.collectAsState()
+            val s by r.state.collectAsState()
+            val alerts = s?.alerts?.size ?: 0
+            FilterChip(
+                selected = r == app.remote,
+                onClick = { if (r != app.remote) { nav.home(); app.pcs.select(r) } },
+                leadingIcon = { Dot(when (st) { Remote.Status.Connected -> Palette.Ok; Remote.Status.Connecting -> Palette.Amber; else -> Palette.Hot }) },
+                label = { Text(r.name + if (alerts > 0) "  ✋$alerts" else "", maxLines = 1) },
+            )
+        }
+        TextButton(onClick = { app.pcs.pairAnother() }) { Text("+ PC") }
+    }
+}
+
 @Composable
 fun HomeScreen() {
     val app = App.of(LocalContext.current)
@@ -105,6 +138,7 @@ fun HomeScreen() {
             }
             IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Settings", tint = Palette.Soft) }
         }
+        PcChips()
 
         if (s == null) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {

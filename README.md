@@ -164,6 +164,20 @@ A poll costs ~2 ms. The expensive part is the process snapshot (~17 ms with ~900
 - The message box types into the session's terminal. While Claude works, what you send waits in its queue for the end of the turn.
 - **Terminal** jumps to the session's Windows Terminal tab. **Stop**, **Restart** and **Close** do what they do on the phone. Ctrl+Tab and Ctrl+1–9 switch tabs.
 
+### Model presets
+
+A preset is a name and the slash commands it types. The defaults are **Fable** (`/model fable`, `/effort high`) and **Opus** (`/model opus`, `/effort max`). Each Claude session shows its model and effort, with a button per preset: in the chat window's header, above the message box on the phone, and under **Model** on a session's right-click menu. A click types that preset's commands into the session, in order. It only works while the session is idle, so it never interrupts a turn. The button whose `/model` (and `/effort`, once the session has run one) matches the session is lit.
+
+Change them in **Model presets…** in the overlay's menu, one per line:
+
+```
+Fable: /model fable; /effort high
+Opus: /model opus; /effort max
+Quick: /model sonnet; /effort low
+```
+
+They're kept in `settings.json` on the PC. The phone only sends a preset's name, so it can't type commands of its own. Claude Code saves `/model`, and some `/effort` levels, as your default for new sessions, exactly as it does when you type them yourself.
+
 The sessions keep running in Windows Terminal; the window is another view of them, and closing it changes nothing. It uses the WebView2 runtime that comes with Windows 11 (on Windows 10, install it from microsoft.com/edge/webview2). The page is built into the exe, loads nothing from the internet and never treats a reply as HTML. Links in replies open in your browser. It works whether or not phone access is on.
 
 ## Phone app
@@ -185,12 +199,16 @@ Get **[AIAnnounce-android.apk](https://github.com/C-Squared-Solutions-LLC/AIAnno
 2. **Phone access → Pair a phone…** shows a QR code, good for 10 minutes.
 3. Install the APK on the phone, open it and scan the code. **Copy pairing link** on the PC works too: paste it into the app instead.
 
+**Several PCs.** Pair each one: on the phone, **Settings → Pair another PC**, then scan that PC's code. Every PC keeps its own link and they stay connected together, so alerts come from all of them and each opens on its own PC. Home shows a chip per PC, with how many of its sessions need you; tap one to switch. **Unpair from <PC>** in Settings removes just that one.
+
 ### From anywhere
 
 Two ways, and you can use both:
 
 - **Tailscale** (no router changes, works without a static IP): install [Tailscale](https://tailscale.com) on the PC and the phone and sign both in to the same account. The QR code lists the PC's Tailscale address first, so the phone reaches it over the tailnet on cellular or someone else's Wi-Fi.
 - **Port forwarding** (your own firewall, no third party): **Phone access → Internet access (port forwarding)…**. Forward TCP 47861 on the router to the PC's LAN address, port 47861, enter the public address (a dynamic DNS name, or your IP if it's static), and turn it on. Pair, or pair again, while the phone is at home. Its pairing code then includes the public address, and the phone falls back to it when the LAN and Tailscale addresses don't answer.
+
+  Two PCs behind one router can't forward the same port. Give each its own in the **Port** field of that window (say 47861 and 47862) and forward each port to its PC. Saving moves phone access to the new port at once. Phones paired before the change pair again, which replaces that PC's entry on the phone.
 
 With port forwarding on, the port is reachable from the internet, so the PC holds it to a few rules:
 

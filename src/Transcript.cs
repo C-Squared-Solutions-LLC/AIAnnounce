@@ -55,6 +55,8 @@ sealed class TranscriptTracker
     static readonly Regex NotificationRx = new(@"<task-notification>(.*?)</task-notification>", RegexOptions.Singleline | RegexOptions.Compiled);
     static readonly Regex TaskIdRx = new(@"<task-id>([^<]+)</task-id>", RegexOptions.Compiled);
     static readonly Regex StatusRx = new(@"<status>([^<]+)</status>", RegexOptions.Compiled);
+    static readonly Regex ModelSetRx = new(@"<local-command-stdout>Set model to `([^`]{1,60})`", RegexOptions.Compiled);
+    static readonly Regex EffortSetRx = new(@"<local-command-stdout>Set effort level to ([A-Za-z]{1,20})", RegexOptions.Compiled);
 
     readonly string projectsDir;
     readonly string cwd;
@@ -83,6 +85,10 @@ sealed class TranscriptTracker
     public bool EndedOnText { get; private set; }
     public string? AiTitle { get; private set; }
     public string? CustomTitle { get; private set; }
+    // "Opus 5.5": from each reply's model, or from /model's own output before the next reply
+    public string? Model { get; private set; }
+    // "max": only known once /effort has run inside the part of the log that was read
+    public string? Effort { get; private set; }
 
     public void Update()
     {
@@ -180,6 +186,8 @@ sealed class TranscriptTracker
         closedTasks.Clear();
         LastText = null;
         EndedOnText = false;
+        Model = null;
+        Effort = null;
         carry = new MemoryStream();
     }
 
@@ -289,6 +297,7 @@ sealed class TranscriptTracker
 
     void OnAssistant(JsonElement root)
     {
+        if (!Json.Bool(root, "isSidechain") && ModelSwitch.DisplayName(Json.Str(Json.Get(root, "message"), "model")) is string model) Model = model;
         var content = Json.Get(Json.Get(root, "message"), "content");
         if (content.ValueKind != JsonValueKind.Array) return;
         DateTime at = Json.Timestamp(root);
@@ -344,7 +353,13 @@ sealed class TranscriptTracker
         var content = Json.Get(Json.Get(root, "message"), "content");
         if (content.ValueKind == JsonValueKind.String)
         {
-            OnPrompt(content.GetString(), root);
+            string? said = content.GetString();
+            if (said != null && said.StartsWith("<local-command-stdout>", StringComparison.Ordinal))
+            {
+                if (ModelSetRx.Match(said) is { Success: true } m) Model = ModelSwitch.DisplayName(m.Groups[1].Value);
+                if (EffortSetRx.Match(said) is { Success: true } e) Effort = e.Groups[1].Value.ToLowerInvariant();
+            }
+            OnPrompt(said, root);
             return;
         }
         if (content.ValueKind != JsonValueKind.Array) return;

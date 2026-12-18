@@ -114,6 +114,16 @@ static class ChatWindowDemo
         await Js("document.querySelector('.send-pick').click()");
         await Shot("11-answered", 1500);
 
+        // model presets: Opus is lit (Opus 5.5 at max); Fable switches it once the question is answered
+        await Note("presets", "[...document.querySelectorAll('.preset')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '') + (b.disabled ? ' (off)' : '')).join(', ')");
+        await Js("[...document.querySelectorAll('.preset')].find(b => b.textContent === 'Fable').click()");
+        await Shot("12-fable", 1500);
+        await Note("toast", "document.querySelector('#toast').textContent");
+        await Note("presets after", "[...document.querySelectorAll('.preset')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join(', ') + ' / ' + document.querySelector('.head-sub').textContent");
+        await Js("document.querySelectorAll('.tab')[1].click()");
+        await Task.Delay(500);
+        await Note("presets while working", "[...document.querySelectorAll('.preset')].map(b => b.textContent + (b.disabled ? ' (off)' : '')).join(', ') + ' / ' + document.querySelector('.preset').title.split('\\n')[0]");
+
         await Js("[...document.querySelectorAll('.head .btn')].find(b => b.textContent === 'Terminal').click()");
         await Js("document.querySelectorAll('.tab-tool')[0].click()");
         await Task.Delay(300);

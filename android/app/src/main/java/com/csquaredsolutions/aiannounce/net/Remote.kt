@@ -74,10 +74,11 @@ class PinnedTrust(private val pin: String) : X509TrustManager {
     }
 }
 
-class Remote(private val context: Context) {
+// The link to one paired PC. Pcs holds one of these per PC.
+class Remote(private val context: Context, val id: String) {
     enum class Status { Unpaired, Connecting, Connected, Offline }
 
-    val store = SecureStore(context)
+    val store = SecureStore(context, id)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _status = MutableStateFlow(if (store.load() == null) Status.Unpaired else Status.Offline)
     private val _detail = MutableStateFlow<String?>(null)
@@ -104,13 +105,6 @@ class Remote(private val context: Context) {
             field = v
             socket?.send(JSONObject().put("id", 0).put("action", "quiet").put("args", JSONObject().put("on", !v)).toString())
         }
-
-    init {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { wake.trySend(Unit) }
-        })
-    }
 
     val connection: Connection? get() = store.load()
 
@@ -326,9 +320,10 @@ class Remote(private val context: Context) {
         _machine.value = null
         _detail.value = null
         _status.value = Status.Unpaired
-        // alerts from the PC you just unpaired mean nothing now
-        context.getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
     }
+
+    // what to call it before its first state arrives
+    val name: String get() = _state.value?.pcName ?: connection?.pc ?: "PC"
 
     companion object {
         fun deviceName(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim()

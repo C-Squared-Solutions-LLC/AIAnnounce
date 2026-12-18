@@ -88,6 +88,13 @@ button:disabled { cursor: default; opacity: .45; }
 .head-sub .state { font-weight: 600; }
 .head-usage { color: var(--faint); font-size: 12.5px; white-space: nowrap; }
 .head-usage.hot { color: var(--amber); }
+.presets { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.preset { height: 28px; padding: 0 12px; border: 0; background: #26262e; color: var(--soft); font-size: 13px; white-space: nowrap; }
+.preset + .preset { border-left: 1px solid var(--border); }
+.preset:hover:not(:disabled) { background: #30303a; color: var(--text); }
+.preset.on { background: #2f5d73; color: #f2faff; }
+.preset:disabled { cursor: default; opacity: .55; }
+.preset.on:disabled { opacity: .8; }
 .btn {
   height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: #26262e;
   color: var(--soft); font-size: 13px; white-space: nowrap;

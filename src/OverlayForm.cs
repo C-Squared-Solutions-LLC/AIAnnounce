@@ -1374,6 +1374,7 @@ sealed partial class OverlayForm : Form
             go.Font = new Font(go.Font, FontStyle.Bold);
             menu.Items.Add(go);
             menu.Items.Add("Open in chat window", null, (_, _) => ShowChat(s));
+            if (s.Source == Cli.Claude) menu.Items.Add(ModelMenu(s));
             menu.Items.Add("Open folder", null, (_, _) => OpenFolder(s.Cwd));
             menu.Items.Add("Copy session ID", null, (_, _) => Clipboard.SetText(s.SessionId));
             if (IsAlert(s))
@@ -1467,6 +1468,7 @@ sealed partial class OverlayForm : Form
             });
         }
         items.Add(RemoteMenu());
+        items.Add("Model presets…", null, (_, _) => EditPresets());
         items.Add("Reset position", null, (_, _) =>
         {
             settings.X = settings.Y = null;

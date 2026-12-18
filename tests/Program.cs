@@ -125,7 +125,8 @@ static class Tests
         }
         // --close-test <cwd> <out.txt>: start a Claude session there with the launcher, wait for it to
         // settle, then close it the way the overlay's × does. Nothing is typed into it but /exit.
-        if (args.Length == 3 && args[0] == "--close-test")
+        // --close-test <dir> <out> --preset "Name: /cmd; /cmd": types the preset into the new session first
+        if (args.Length >= 3 && args[0] == "--close-test")
         {
             var lines = new List<string>();
             void Note(string line) { lines.Add($"{DateTime.Now:HH:mm:ss} {line}"); File.WriteAllLines(args[2], lines); }
@@ -146,6 +147,23 @@ static class Tests
             mine = monitor.Build().Sessions.First(x => x.Pid == mine.Pid);
             int shell = mine.ShellPid;
             Note($"session pid {mine.Pid} [{mine.State}] shell {mine.ShellExe} {shell}; uses {(mine.Usage is { } u ? ResourceMeter.Format(u) + $" across {u.Processes} processes" : "?")}");
+            if (args.Length == 5 && args[3] == "--preset")
+            {
+                var (parsed, problem) = ModelSwitch.Parse(args[4]);
+                if (problem != null || parsed.Count != 1) { Note("preset: " + (problem ?? "give one preset")); return 1; }
+                Note($"before: model {mine.Model ?? "?"}, effort {mine.Effort ?? "?"}");
+                var at = mine;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                string? failed = ModelSwitch.Type(at, () => monitor.Build().Sessions.FirstOrDefault(x => x.Pid == at.Pid), parsed[0]).GetAwaiter().GetResult();
+                Note($"typed {parsed[0].Name} in {clock.ElapsedMilliseconds} ms: {failed ?? "ok"}");
+                for (int i = 0; i < 10; i++)
+                {
+                    Thread.Sleep(1000);
+                    mine = monitor.Build().Sessions.First(x => x.Pid == at.Pid);
+                    if (mine.Effort != null) break;
+                }
+                Note($"after: model {mine.Model ?? "?"}, effort {mine.Effort ?? "?"}, state {mine.State}, preset {ModelSwitch.Active(ModelSwitch.Defaults(), mine.Model, mine.Effort)?.Name ?? "none"}");
+            }
             var target = mine;
             string result = SessionControl.Close(target, () => monitor.Build().Sessions.FirstOrDefault(x => x.Pid == target.Pid)).GetAwaiter().GetResult();
             Note("close: " + result);
@@ -345,6 +363,11 @@ static class Tests
         FinishChecks.Run(Check);
         LaunchChecks.Run(Check);
         ChatChecks.Run(Check);
+        {
+            string modelDir = Path.Combine(Path.GetTempPath(), "AIAnnounce-model-" + Guid.NewGuid().ToString("N"));
+            try { ModelChecks.Run(Check, modelDir); }
+            finally { try { Directory.Delete(modelDir, true); } catch (IOException) { } }
+        }
         LimitGuardChecks.Run(Check);
         await RemoteChecks.Run(Check);
         Console.WriteLine($"PASS: {checks} checks (quota schemas, credentials, diagnostics, menu z-order, pause/resume, persistence, identity, races, finish alerts, limit pauses and the Claude status-line feed)");

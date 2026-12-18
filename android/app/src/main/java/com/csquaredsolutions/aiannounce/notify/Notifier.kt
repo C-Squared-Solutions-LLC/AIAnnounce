@@ -26,12 +26,13 @@ import org.json.JSONObject
 // episode (its attention key), and the notification goes away when it no longer needs you.
 class Notifier(private val context: Context, private val prefs: Prefs) {
     private val nm = context.getSystemService(NotificationManager::class.java)
-    private val notified = HashMap<String, String>()  // session tag -> attention key announced
+    private val notified = HashMap<String, String>()  // "pc|session tag" -> attention key announced
 
     init {
         runCatching {
             val saved = JSONObject(prefs.raw.getString("notified", "{}") ?: "{}")
-            saved.keys().forEach { notified[it] = saved.getString(it) }
+            // keys from before there could be several PCs had no "pc|": they name nothing now
+            saved.keys().forEach { if ('|' in it) notified[it] = saved.getString(it) }
         }
         ensureChannels()
     }
@@ -46,6 +47,7 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
         const val SERVICE_CHANNEL = "connection"
         const val SERVICE_ID = 1
         const val EXTRA_SESSION = "session"
+        const val EXTRA_PC = "pc"
         const val ACTION_ANSWER = "com.csquaredsolutions.aiannounce.ANSWER"
         const val ACTION_REPLY = "com.csquaredsolutions.aiannounce.REPLY"
         const val ACTION_PAUSE = "com.csquaredsolutions.aiannounce.PAUSE"
@@ -96,34 +98,49 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
         return true
     }
 
-    private fun open(tag: String?): PendingIntent {
+    private fun open(pc: String?, tag: String?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (pc != null) putExtra(EXTRA_PC, pc)
             if (tag != null) putExtra(EXTRA_SESSION, tag)
         }
-        return PendingIntent.getActivity(context, tag?.hashCode() ?: 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return PendingIntent.getActivity(context, "$pc|$tag".hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    // Only this PC's notifications are added or taken away; the other PCs' stay as they are.
     @Synchronized
-    fun onState(state: PcState) {
+    fun onState(pc: String, state: PcState) {
         val alerts = state.sessions.filter { it.alert }
         for (s in alerts) {
-            val tag = s.key.tag
-            if (notified[tag] == s.attentionKey) continue
-            notified[tag] = s.attentionKey
-            postNeeds(s, state.pcName)
+            val key = "$pc|${s.key.tag}"
+            if (notified[key] == s.attentionKey) continue
+            notified[key] = s.attentionKey
+            postNeeds(pc, s, state.pcName)
         }
-        val live = alerts.map { it.key.tag }.toSet()
-        for (tag in notified.keys.filter { it !in live }) {
-            nm.cancel(idFor(tag))
-            notified.remove(tag)
+        val live = alerts.map { "$pc|${it.key.tag}" }.toSet()
+        for (key in notified.keys.filter { it.startsWith("$pc|") && it !in live }) {
+            nm.cancel(idFor(key))
+            notified.remove(key)
         }
-        prefs.raw.edit().putString("notified", JSONObject(notified as Map<*, *>).toString()).apply()
+        save()
     }
 
-    private fun postNeeds(s: Session, pc: String) {
+    // An unpaired PC's alerts mean nothing now.
+    @Synchronized
+    fun forgetPc(pc: String) {
+        for (key in notified.keys.filter { it.startsWith("$pc|") }) {
+            nm.cancel(idFor(key))
+            notified.remove(key)
+        }
+        save()
+    }
+
+    private fun save() = prefs.raw.edit().putString("notified", JSONObject(notified as Map<*, *>).toString()).apply()
+
+    private fun postNeeds(pc: String, s: Session, pcName: String) {
         if (!allowed(NEEDS)) return
         val tag = s.key.tag
+        val id = idFor("$pc|$tag")
         val title = if (s.state == "Asked") "✋ ${s.title} asked you something" else "✋ ${s.title} needs you"
         val text = s.attention ?: "Waiting for your input"
         val b = NotificationCompat.Builder(context, channelId(NEEDS))
@@ -131,10 +148,10 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSubText("${s.product} · $pc")
+            .setSubText("${s.product} · $pcName")
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(open(tag))
+            .setContentIntent(open(pc, tag))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -142,15 +159,14 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
                 NotificationCompat.Builder(context, channelId(NEEDS)).setSmallIcon(R.drawable.ic_notify)
                     .setContentTitle("A session needs you").setContentText("Unlock to see it").build(),
             )
-        val id = idFor(tag)
         if (s.waiting && s.attentionKind == "permission" && prefs.quickAnswers) {
-            b.addAction(answer("Allow", tag, "1", id, 1))
-            b.addAction(answer("Deny", tag, "esc", id, 2))
+            b.addAction(answer("Allow", pc, tag, "1", id, 1))
+            b.addAction(answer("Deny", pc, tag, "esc", id, 2))
         }
         if (s.state == "Asked" || (s.takesPrompt && !s.waiting)) {
             val input = RemoteInput.Builder(REPLY_KEY).setLabel("Reply to ${s.title}").build()
             val intent = Intent(context, ActionReceiver::class.java).setAction(ACTION_REPLY)
-                .putExtra(EXTRA_SESSION, tag).putExtra(EXTRA_NOTIFICATION, id)
+                .putExtra(EXTRA_PC, pc).putExtra(EXTRA_SESSION, tag).putExtra(EXTRA_NOTIFICATION, id)
             val pi = PendingIntent.getBroadcast(context, id + 3, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             b.addAction(
                 NotificationCompat.Action.Builder(R.drawable.ic_notify, "Reply", pi).addRemoteInput(input)
@@ -160,15 +176,15 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
         nm.notify(id, b.build())
     }
 
-    private fun answer(label: String, tag: String, key: String, id: Int, n: Int): NotificationCompat.Action {
+    private fun answer(label: String, pc: String, tag: String, key: String, id: Int, n: Int): NotificationCompat.Action {
         val intent = Intent(context, ActionReceiver::class.java).setAction(ACTION_ANSWER)
-            .putExtra(EXTRA_SESSION, tag).putExtra(EXTRA_KEYS, arrayOf(key)).putExtra(EXTRA_NOTIFICATION, id)
+            .putExtra(EXTRA_PC, pc).putExtra(EXTRA_SESSION, tag).putExtra(EXTRA_KEYS, arrayOf(key)).putExtra(EXTRA_NOTIFICATION, id)
         val pi = PendingIntent.getBroadcast(context, id + n, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // answering a prompt types into your PC: unlock the phone first
         return NotificationCompat.Action.Builder(R.drawable.ic_notify, label, pi).setAuthenticationRequired(true).build()
     }
 
-    fun onEvent(e: JSONObject) {
+    fun onEvent(pc: String, e: JSONObject) {
         val kind = e.optString("kind")
         val c = when (kind) { "finished" -> FINISHED; "limit" -> LIMIT; else -> return }
         if (!allowed(c)) return
@@ -178,11 +194,11 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
             .setContentTitle(e.optString("title"))
             .setContentText(e.optString("text"))
             .setStyle(NotificationCompat.BigTextStyle().bigText(e.optString("text")))
-            .setContentIntent(open(tag))
+            .setContentIntent(open(pc, tag))
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(if (c == LIMIT) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-        val id = if (c == LIMIT) 900 else 2000 + ((tag ?: e.optString("id")).hashCode() and 0xffffff)
+        val id = if (c == LIMIT) 900 + (pc.hashCode() and 0x3f) else 2000 + (("$pc|" + (tag ?: e.optString("id"))).hashCode() and 0xffffff)
         nm.notify(id, b.build())
     }
 
@@ -193,7 +209,7 @@ class Notifier(private val context: Context, private val prefs: Prefs) {
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)
-            .setContentIntent(open(null))
+            .setContentIntent(open(null, null))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
 

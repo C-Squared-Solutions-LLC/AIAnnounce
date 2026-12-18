@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +104,13 @@ class MainActivity : FragmentActivity() {
     @Composable
     private fun Root() {
         val app = App.of(this)
+        val current by app.pcs.current.collectAsState()
+        // a different PC is a fresh set of screens: everything below reads app.remote again
+        key(current.id) { Screens(app) }
+    }
+
+    @Composable
+    private fun Screens(app: App) {
         val status by app.remote.status.collectAsState()
         BackHandler(enabled = nav.stack.size > 1) { nav.back() }
         if (status == Remote.Status.Unpaired && app.remote.connection == null) {
@@ -125,6 +133,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        val app = App.of(this)
+        app.pcs.get(intent?.getStringExtra(Notifier.EXTRA_PC))?.let { if (it != app.remote) { app.pcs.select(it); nav.home() } }
         val tag = intent?.getStringExtra(Notifier.EXTRA_SESSION) ?: return
         nav.home()
         nav.go(Screen.Session(tag))
@@ -138,9 +148,9 @@ class MainActivity : FragmentActivity() {
             locked.value = true
             unlock()
         }
-        app.remote.foreground = true
+        app.pcs.setForeground(true)
         App.startLink(this)
-        if (Build.VERSION.SDK_INT >= 33 && app.remote.connection != null &&
+        if (Build.VERSION.SDK_INT >= 33 && app.pcs.paired &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -150,8 +160,8 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         backgroundAt = SystemClock.elapsedRealtime()
         val app = App.of(this)
-        app.remote.foreground = false
-        if (!app.prefs.keepConnected && !isChangingConfigurations) app.remote.stop()
+        app.pcs.setForeground(false)
+        if (!app.prefs.keepConnected && !isChangingConfigurations) app.pcs.stopAll()
     }
 
     fun applySecureFlag() {

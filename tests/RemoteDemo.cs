@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using AIAnnounce;
 using AIAnnounce.Remote;
 
-// A pretend PC for trying the phone app: `AIAnnounce.Tests --remote-demo <dir> [port]`.
+// A pretend PC for trying the phone app: `AIAnnounce.Tests --remote-demo <dir> [port] [--name <pc>]`.
 // Listens on loopback only (an Android emulator reaches it at 10.0.2.2) with a throwaway
 // certificate, serves made-up sessions, and writes the pairing link to <dir>/link.txt.
 static class RemoteDemo
@@ -91,9 +91,15 @@ static class RemoteDemo
             sb.AppendLine("  ↑/↓ to navigate · enter to submit · esc to cancel").AppendLine(new string('─', 96) + " overlay-polish ─");
             return sb.ToString();
         }
+        // each Claude session's model and effort, as /model and /effort would leave them
+        var presets = ModelSwitch.Defaults();
+        var models = new Dictionary<int, (string Model, string? Effort)> { [4101] = ("Opus 5.5", "max"), [4102] = ("Fable 5.2", null) };
         string activeLogin = "acct-a";
         int? pauseWeek = 90;
 
+        // --name <pc>: a second demo PC beside the first, for trying several PCs on one phone
+        int named = Array.IndexOf(args, "--name");
+        string pcName = named >= 0 && named + 1 < args.Length ? args[named + 1] : "DEMO-PC";
         var hub = new RemoteHub { FindSession = key => sessions.FirstOrDefault(s => key.Matches(s)) };
         JsonObject Key(SessionView s) => new() { ["pid"] = s.Pid, ["procStart"] = s.ProcStart, ["id"] = s.SessionId };
         void Publish()
@@ -110,11 +116,13 @@ static class RemoteDemo
                 ["cpu"] = s.Pid switch { 4102 => 14.5, 4101 => 0.4, _ => 0.0 }, ["memory"] = s.Pid switch { 4101 => 612L << 20, 4102 => 1530L << 20, _ => 48L << 20 },
                 ["processes"] = 30, ["closing"] = closing.ContainsKey(s.Pid),
                 ["version"] = "2.1.0", ["latestVersion"] = "2.1.0", ["hasChat"] = s.TranscriptPath != null,
+                ["model"] = models.TryGetValue(s.Pid, out var m) ? m.Model : null, ["effort"] = models.TryGetValue(s.Pid, out m) ? m.Effort : null,
+                ["preset"] = models.TryGetValue(s.Pid, out m) ? ModelSwitch.Active(presets, m.Model, m.Effort)?.Name : null, ["switching"] = false,
                 ["items"] = state == "Busy" ? new JsonArray(new JsonObject { ["kind"] = "Agent", ["label"] = "Explore", ["detail"] = "find callers", ["activity"] = null, ["started"] = now.AddSeconds(-40).ToString("o") }) : new JsonArray(),
             };
             hub.PublishState(new JsonObject
             {
-                ["version"] = "demo", ["pcName"] = "DEMO-PC",
+                ["version"] = "demo", ["pcName"] = pcName,
                 ["sessions"] = new JsonArray(
                     waiting
                         ? S(sessions[0], "Waiting", "Needs you", true, question, "question", null)
@@ -140,6 +148,10 @@ static class RemoteDemo
                 ["logins"] = new JsonArray(
                     new JsonObject { ["id"] = "acct-a", ["email"] = "work@example.com", ["org"] = "Example Co", ["plan"] = "max", ["active"] = activeLogin == "acct-a", ["expired"] = false },
                     new JsonObject { ["id"] = "acct-b", ["email"] = "home@example.com", ["plan"] = "pro", ["active"] = activeLogin == "acct-b", ["expired"] = false }),
+                ["presets"] = new JsonArray(presets.Select(p => (JsonNode)new JsonObject
+                {
+                    ["name"] = p.Name, ["commands"] = new JsonArray(p.Commands.Select(c => (JsonNode)c!).ToArray()),
+                }).ToArray()),
             });
         }
 
@@ -211,6 +223,16 @@ static class RemoteDemo
                     result = new JsonObject { ["sessions"] = found };
                     break;
                 }
+                case "preset":
+                {
+                    var target = hub.Session(args);
+                    var p = presets.FirstOrDefault(x => x.Name == Json.Str(args, "name")) ?? throw new RemoteRefusal("No such preset.");
+                    if (target.Pid != 4101 || waiting) throw new RemoteRefusal("It's working. Switch once it's idle, or stop it first.");
+                    string want = ModelSwitch.Arg(p, "/model") ?? "";
+                    models[target.Pid] = (want.Contains("fable") ? "Fable 5.2" : "Opus 5.5", ModelSwitch.Arg(p, "/effort"));
+                    result = new JsonObject { ["result"] = $"Switched to {p.Name}" };
+                    break;
+                }
                 case "close":
                 {
                     var gone = hub.Session(args);
@@ -251,7 +273,7 @@ static class RemoteDemo
         string code = devices.StartPairing(TimeSpan.FromHours(1));
         var payload = new JsonObject
         {
-            ["v"] = 1, ["pc"] = "DEMO-PC", ["hosts"] = new JsonArray("10.0.2.2", "127.0.0.1"), ["port"] = server.Port, ["pin"] = RemoteCert.Pin(cert), ["code"] = code,
+            ["v"] = 1, ["pc"] = pcName, ["hosts"] = new JsonArray("10.0.2.2", "127.0.0.1"), ["port"] = server.Port, ["pin"] = RemoteCert.Pin(cert), ["code"] = code,
         };
         string link = "aiannounce://pair?d=" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(payload.ToJsonString())).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         File.WriteAllText(Path.Combine(dir, "link.txt"), link);

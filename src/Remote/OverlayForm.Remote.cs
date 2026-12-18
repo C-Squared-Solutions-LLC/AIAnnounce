@@ -138,6 +138,7 @@ sealed partial class OverlayForm
 
     JsonObject RemoteState()
     {
+        var presets = settings.Presets();
         var sessions = new JsonArray();
         foreach (var s in snapshot.Sessions)
         {
@@ -180,6 +181,10 @@ sealed partial class OverlayForm
                 ["version"] = s.Version,
                 ["latestVersion"] = s.LatestVersion,
                 ["hasChat"] = s.TranscriptPath != null,
+                ["model"] = s.Model,
+                ["effort"] = s.Effort,
+                ["preset"] = s.Source == Cli.Claude ? ModelSwitch.Active(presets, s.Model, s.Effort)?.Name : null,
+                ["switching"] = switching.Contains(s.Pid),
                 ["items"] = items,
             });
         }
@@ -236,6 +241,11 @@ sealed partial class OverlayForm
                 ["pauseChoices"] = new JsonArray(LimitGuard.Choices.Select(c => (JsonNode)c).ToArray()),
             },
             ["logins"] = logins,
+            // names and what each types; the phone sends a name back, never the commands
+            ["presets"] = new JsonArray(presets.Select(p => (JsonNode)new JsonObject
+            {
+                ["name"] = p.Name, ["commands"] = new JsonArray(p.Commands.Select(c => (JsonNode)c!).ToArray()),
+            }).ToArray()),
         };
     }
 
@@ -406,6 +416,15 @@ sealed partial class OverlayForm
                 if (closing.Contains(s.Pid)) return new JsonObject { ["result"] = "It's already closing." };
                 _ = CloseSession(s, $"remote ({who})");
                 return new JsonObject { ["result"] = "Closing" };
+            }
+            case "preset":
+            {
+                var s = hub.Session(args);
+                string name = Json.Str(args, "name") ?? "";
+                var preset = settings.Presets().FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new RemoteRefusal($"There's no preset called {name} on the PC anymore.");
+                await SwitchModel(s, preset, $"remote ({who})");
+                return new JsonObject { ["result"] = $"Switched to {preset.Name}" };
             }
             case "projects": return await RemoteProjects();
             case "findSessions": return await RemoteFind(args);
@@ -615,9 +634,19 @@ sealed partial class OverlayForm
         if (form.ShowDialog(this) != DialogResult.OK) return;
         settings.RemoteInternet = form.Allow;
         settings.RemotePublicHost = form.PublicHost;
+        bool moved = form.Port != settings.RemotePort;
+        settings.RemotePort = form.Port;
         settings.Save();
         if (remoteServer != null) remoteServer.AllowInternet = form.Allow;
-        Log.Write($"remote: internet access {(form.Allow ? "on" : "off")}");
+        Log.Write($"remote: internet access {(form.Allow ? "on" : "off")}, port {form.Port}");
+        if (moved && settings.RemoteAccess)
+        {
+            // phones paired on the old port keep trying it; the pairing code carries the new one
+            StopRemote();
+            StartRemote();
+            if (remoteServer != null)
+                tray?.ShowBalloonTip(8000, $"Phone access moved to port {form.Port}", "Pair your phone again: Phone access → Pair a phone.", ToolTipIcon.None);
+        }
     }
 
     // A DNS name or IPv4 address, nothing that could carry a path, port or credentials.
