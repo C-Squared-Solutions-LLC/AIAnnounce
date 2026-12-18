@@ -344,6 +344,7 @@ static class Tests
         TopmostMenuChecks.Run(Check);
         FinishChecks.Run(Check);
         LaunchChecks.Run(Check);
+        ChatChecks.Run(Check);
         LimitGuardChecks.Run(Check);
         await RemoteChecks.Run(Check);
         Console.WriteLine($"PASS: {checks} checks (quota schemas, credentials, diagnostics, menu z-order, pause/resume, persistence, identity, races, finish alerts, limit pauses and the Claude status-line feed)");

@@ -66,13 +66,14 @@ static class RemoteDemo
 
         var sessions = new List<SessionView>
         {
-            new() { SessionId = "demo-1", Pid = 4101, ProcStart = 11, Title = "overlay-polish", Project = "AIAnnounce", Cwd = dir, Source = Cli.Claude, TranscriptPath = transcript },
-            new() { SessionId = "demo-2", Pid = 4102, ProcStart = 12, Title = "api-refactor", Project = "server", Cwd = dir, Source = Cli.Claude, TranscriptPath = transcript },
-            new() { SessionId = "demo-3", Pid = 4103, ProcStart = 13, Title = "docs-pass", Project = "docs", Cwd = dir, Source = Cli.Codex },
+            new() { SessionId = "demo-1", Pid = 4101, ProcStart = 134_093_721_600_000_011, Title = "overlay-polish", Project = "AIAnnounce", Cwd = dir, Source = Cli.Claude, TranscriptPath = transcript },
+            new() { SessionId = "demo-2", Pid = 4102, ProcStart = 134_093_721_600_000_012, Title = "api-refactor", Project = "server", Cwd = dir, Source = Cli.Claude, TranscriptPath = transcript },
+            new() { SessionId = "demo-3", Pid = 4103, ProcStart = 134_093_721_600_000_013, Title = "docs-pass", Project = "docs", Cwd = dir, Source = Cli.Codex },
         };
         // mutable demo state
         bool waiting = true, paused = false, notifications = true, sound = true, hideIdle = false;
         int attention = 1;
+        var startedAt = DateTime.UtcNow.AddSeconds(-95);
         // closing: pid -> when its close was asked; it shows "closing" for 3 s, then leaves the list
         var closing = new Dictionary<int, DateTime>();
         // the question on demo-1's fake terminal: which option is highlighted, and what's typed into "Other"
@@ -102,7 +103,7 @@ static class RemoteDemo
             {
                 ["key"] = Key(s), ["source"] = s.Source.ToString(), ["product"] = s.Source == Cli.Codex ? "Codex" : "Claude Code",
                 ["title"] = s.Title, ["project"] = s.Project, ["cwd"] = s.Cwd, ["state"] = state, ["statusText"] = status,
-                ["since"] = now.AddSeconds(-95).ToString("o"), ["attention"] = attn, ["attentionKind"] = kind,
+                ["since"] = startedAt.ToString("o"), ["attention"] = attn, ["attentionKind"] = kind,
                 ["attentionKey"] = alert ? $"{s.SessionId}-{attention}" : "", ["activity"] = activity, ["alert"] = alert,
                 ["paused"] = paused && state == "Busy", ["pauseLabel"] = paused && state == "Busy" ? "Paused for usage" : null, ["pauseError"] = null,
                 ["takesPrompt"] = state is "Idle" or "Asked", ["takesQueued"] = state == "Busy" && s.Source == Cli.Claude, ["backgroundOnly"] = false, ["canRestart"] = state == "Idle", ["restarting"] = false,
@@ -255,6 +256,15 @@ static class RemoteDemo
         string link = "aiannounce://pair?d=" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(payload.ToJsonString())).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         File.WriteAllText(Path.Combine(dir, "link.txt"), link);
         Console.WriteLine($"demo PC on 127.0.0.1:{server.Port}; pairing link in {Path.Combine(dir, "link.txt")}");
+
+        // --chat <out>: the PC's own chat window against this demo, scripted, then done
+        int chat = Array.IndexOf(args, "--chat");
+        if (chat >= 0 && chat + 1 < args.Length)
+        {
+            ChatWindowDemo.Run(hub, Path.GetFullPath(args[chat + 1]));
+            server.Dispose();
+            return 0;
+        }
 
         // every 45 s something new needs you, and something finishes
         var stop = new TaskCompletionSource();

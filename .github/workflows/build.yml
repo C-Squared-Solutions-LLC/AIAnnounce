@@ -36,6 +36,10 @@ jobs:
       - name: Regression checks
         run: dotnet run --project tests/AIAnnounce.Tests.csproj -c Release
 
+      # the chat window's Markdown parser, against the phone's cases (Node comes with the runner)
+      - name: Chat window checks
+        run: node tests/chat/markdown.test.js
+
       - name: Build installer and portable zips
         shell: pwsh
         run: ./build.ps1 -Release -Version ${{ steps.version.outputs.value }}

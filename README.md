@@ -118,7 +118,7 @@ Launching it again while it runs just brings the overlay back if it was hidden.
 - The **–** button at the top right hides the overlay. The tray icon or the taskbar button brings it back.
 - Drag anywhere to move; it snaps to screen edges. Double-click the header to collapse it to one line.
 - Right-click, or the `⋯` button: hide idle sessions, notifications and sounds (separately for **When a session needs you** and **When a session finishes**), opacity, taskbar button, start with Windows, plan usage, pause at usage limit, Claude usage from status line, refresh usage, reset position. Turning a sound on plays it once.
-- Right-click a session: go to terminal, open folder, copy session ID, dismiss its ✋, restart it.
+- Right-click a session: go to terminal, open in chat window, open folder, copy session ID, dismiss its ✋, restart it, close it.
 - Tray icon: left-click toggles the overlay. The menu lists sessions that need you.
 
 Settings and a small log live in `%LOCALAPPDATA%\AIAnnounce`. Uninstalling leaves that folder in place; delete it to drop your settings too. Uninstall does remove the Start with Windows entry and puts back agy's previous status line if you connected Gemini usage, as long as both point at the copy being removed.
@@ -152,6 +152,19 @@ AIAnnounce.exe --bench                 time one poll and one process snapshot
 ```
 
 A poll costs ~2 ms. The expensive part is the process snapshot (~17 ms with ~900 processes), so new shells are picked up every 2 s while a session is busy and every 6 s otherwise. In practice the overlay sits around 2% of one core and ~60 MB private memory.
+
+## Chat window
+
+**Chat window** in the overlay or tray menu (or `AIAnnounce.exe --chat`) opens the phone app's conversation view on the PC, with every live session as a tab, like Windows Terminal's.
+
+- Claude's replies render their Markdown: headings, lists, code, quotes and real tables.
+- Tool calls and their output fold into one line, such as "3 steps · Bash, Read". Click to open it.
+- Pictures and videos a session makes or names show inline. Click one for a full-window viewer, then use ← → to step through, the wheel to zoom and drag to pan.
+- When a session asks you something, the question card sits above the message box with its options and pictures. Pick one and click Send, or double-click it. The terminal's own screen and keys are one click away.
+- The message box types into the session's terminal. While Claude works, what you send waits in its queue for the end of the turn.
+- **Terminal** jumps to the session's Windows Terminal tab. **Stop**, **Restart** and **Close** do what they do on the phone. Ctrl+Tab and Ctrl+1–9 switch tabs.
+
+The sessions keep running in Windows Terminal; the window is another view of them, and closing it changes nothing. It uses the WebView2 runtime that comes with Windows 11 (on Windows 10, install it from microsoft.com/edge/webview2). The page is built into the exe, loads nothing from the internet and never treats a reply as HTML. Links in replies open in your browser. It works whether or not phone access is on.
 
 ## Phone app
 
@@ -227,6 +240,8 @@ A release is cut by pushing a version tag: `git tag v1.2.7 && git push origin v1
 ## Verification
 
 `dotnet run --project tests/AIAnnounce.Tests.csproj -c Release` checks quota parsing, pause/resume, uninstall cleanup and the phone server (pinning, pairing, tokens, chat paging, media, login switching) without sending input to real sessions. `cd android && .\gradlew testDebugUnitTest` checks the app's side of the protocol. CI runs both on every push. `--render --demo` covers provider icons, quotas, alerts, and controls; add `--paused` to preview Play.
+
+`node tests/chat/markdown.test.js` checks the chat window's Markdown parser against the phone's cases. `... -- --remote-demo <folder> <port> --chat <out>` opens the chat window on the made-up PC, clicks through it and saves a screenshot per step to `<out>`.
 
 To try the app without your real sessions, `dotnet run --project tests/AIAnnounce.Tests.csproj -c Release -- --remote-demo <folder>` serves a made-up PC on loopback port 47861 and writes its pairing link to `<folder>\link.txt`. An Android emulator reaches it at 10.0.2.2.
 

@@ -385,8 +385,10 @@ static class ChatReader
         }
     }
 
+    // A folder name can't hold a separator, so a path splits into folders one way only; when a folder
+    // name could, a long path-like line with no picture at its end took exponential time.
     static readonly Regex PathPattern = new(
-        @"(?:[A-Za-z]:[\\/]|/[a-zA-Z]/|\\\\|~[\\/])?(?:[^\s""'<>|*?\r\n`(){}\[\],;:]+[\\/])*[^\s""'<>|*?\r\n`(){}\[\],;:/\\]+\.(?:png|jpe?g|gif|webp|bmp|mp4|m4v|webm|mov|mkv)\b",
+        @"(?:[A-Za-z]:[\\/]|/[a-zA-Z]/|\\\\|~[\\/])?(?:[^\s""'<>|*?\r\n`(){}\[\],;:/\\]+[\\/])*[^\s""'<>|*?\r\n`(){}\[\],;:/\\]+\.(?:png|jpe?g|gif|webp|bmp|mp4|m4v|webm|mov|mkv)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     // File paths to images and videos mentioned in text that exist on this PC: absolute, Git Bash
@@ -395,12 +397,13 @@ static class ChatReader
     internal static IEnumerable<string> MediaPaths(string text, string cwd)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        MatchCollection matches;
-        try { matches = PathPattern.Matches(text.Replace(@"\\", @"\")); }
+        // Matches() finds them lazily, as they're walked: walk them all here, inside the catch
+        List<string> found;
+        try { found = PathPattern.Matches(text.Replace(@"\\", @"\")).Select(m => m.Value).ToList(); }
         catch (RegexMatchTimeoutException) { yield break; }
-        foreach (Match m in matches)
+        foreach (string value in found)
         {
-            string raw = m.Value.TrimEnd('.');
+            string raw = value.TrimEnd('.');
             string? full = Resolve(raw, cwd);
             if (full == null || !seen.Add(full)) continue;
             bool exists;

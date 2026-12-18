@@ -342,24 +342,12 @@ sealed class RemoteServer : IDisposable
 
 // One connected phone. Writes go through a queue so state pushes from the UI thread never block on
 // a slow network.
-sealed class RemoteClient
+sealed class RemoteClient(WebSocket socket, RemoteDevices.Device device, RemoteHub hub) : HubClient(device)
 {
-    readonly WebSocket socket;
-    readonly RemoteHub hub;
     readonly Channel<string> outbox = Channel.CreateBounded<string>(new BoundedChannelOptions(256) { FullMode = BoundedChannelFullMode.DropOldest });
 
-    public RemoteClient(WebSocket socket, RemoteDevices.Device device, RemoteHub hub)
-    {
-        this.socket = socket;
-        Device = device;
-        this.hub = hub;
-    }
-
-    public RemoteDevices.Device Device { get; }
-    public bool Quiet { get; set; }  // the phone is in the background: skip the machine stats
-
-    public void Send(string json) => outbox.Writer.TryWrite(json);
-    public void Close() => outbox.Writer.TryComplete();
+    public override void Send(string json) => outbox.Writer.TryWrite(json);
+    public override void Close() => outbox.Writer.TryComplete();
 
     public async Task RunAsync(CancellationToken ct)
     {

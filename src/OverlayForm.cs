@@ -1348,6 +1348,7 @@ sealed partial class OverlayForm : Form
 
     void AddActionItems(ToolStripItemCollection items)
     {
+        items.Add("Chat window", null, (_, _) => ShowChat());
         AddLaunchItems(items);
         items.Add(new ToolStripSeparator());
         items.Add(new ToolStripMenuItem(PausedCount > 0 ? $"Play — resume {PausedCount} paused sessions" : "Pause all working sessions", null, (_, _) => TogglePause())
@@ -1372,6 +1373,7 @@ sealed partial class OverlayForm : Form
             var go = new ToolStripMenuItem("Go to terminal", null, (_, _) => TerminalFocus.Focus(s.Pid, s.TabTitles));
             go.Font = new Font(go.Font, FontStyle.Bold);
             menu.Items.Add(go);
+            menu.Items.Add("Open in chat window", null, (_, _) => ShowChat(s));
             menu.Items.Add("Open folder", null, (_, _) => OpenFolder(s.Cwd));
             menu.Items.Add("Copy session ID", null, (_, _) => Clipboard.SetText(s.SessionId));
             if (IsAlert(s))

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
@@ -145,6 +146,15 @@ static class RemoteChecks
             "Absolute, Git Bash and folder-relative media paths resolve; missing files and other types are skipped");
         check(ChatReader.MediaPaths("{\"file_path\":\"" + Path.Combine(shots, "hero.png").Replace("\\", "\\\\") + "\"}", "").Count() == 1,
             "JSON-escaped paths in tool input are found");
+
+        // a long path-like line that ends in no picture (a build log, a long listing) once made the
+        // pattern try every way of splitting it into folders, and its timeout escaped to the caller
+        string listing = string.Concat(Enumerable.Repeat("src/module/part/", 400)) + "end and then " + Path.Combine(shots, "hero.png");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        List<string>? slow = null;
+        try { slow = ChatReader.MediaPaths(listing, dir).ToList(); } catch (RegexMatchTimeoutException) { }
+        check(slow is { Count: 1 } && clock.ElapsedMilliseconds < 500,
+            $"A long path-like line is read quickly and doesn't throw (took {clock.ElapsedMilliseconds} ms, found {slow?.Count.ToString() ?? "an exception"})");
     }
 
     static string Line(object o) => JsonSerializer.Serialize(o);

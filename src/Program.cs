@@ -12,6 +12,7 @@ static class Program
 {
     const string InstanceMutex = @"Local\AIAnnounce.Overlay";
     const string ShowEvent = @"Local\AIAnnounce.Show";
+    const string ChatEvent = @"Local\AIAnnounce.Chat";
 
     [STAThread]
     static int Main(string[] args)
@@ -175,10 +176,10 @@ static class Program
         using var mutex = new Mutex(true, InstanceMutex, out bool first);
         if (!first)
         {
-            // already running: ask that instance to show its overlay and leave
+            // already running: ask that instance to show its overlay (or with --chat, its chat window) and leave
             try
             {
-                using var existing = EventWaitHandle.OpenExisting(ShowEvent);
+                using var existing = EventWaitHandle.OpenExisting(args.Contains("--chat") ? ChatEvent : ShowEvent);
                 existing.Set();
             }
             catch (WaitHandleCannotBeOpenedException) { }
@@ -188,7 +189,10 @@ static class Program
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEvent);
         // focusing a session briefly attaches to its console; don't die from that console's Ctrl+C
         Native.SetConsoleCtrlHandler(IntPtr.Zero, true);
-        Application.Run(new OverlayForm(claudeDir, show));
+        using var chat = new EventWaitHandle(false, EventResetMode.AutoReset, ChatEvent);
+        using var overlay = new OverlayForm(claudeDir, show);
+        overlay.ListenForChat(chat, openNow: args.Contains("--chat"));
+        Application.Run(overlay);
         return 0;
     }
 

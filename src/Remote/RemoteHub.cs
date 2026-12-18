@@ -10,11 +10,21 @@ namespace AIAnnounce.Remote;
 // A request the phone can't have: shown to it as the reason.
 sealed class RemoteRefusal(string message) : Exception(message);
 
+// One end of the hub: a paired phone over its WebSocket, or the PC's own chat window.
+abstract class HubClient(RemoteDevices.Device device)
+{
+    public RemoteDevices.Device Device { get; } = device;
+    public bool Quiet { get; set; }  // the phone is in the background: skip the machine stats
+    public virtual bool IsPhone => true;
+    public abstract void Send(string json);
+    public abstract void Close();
+}
+
 // What every connected phone sees: the overlay's state as one message (sent only when it changes),
 // machine load every few seconds, and events. Requests come back through HandleAsync.
 sealed class RemoteHub
 {
-    readonly List<RemoteClient> clients = new();
+    readonly List<HubClient> clients = new();
     string? state, machine;
 
     static readonly JsonElement NoArgs = JsonDocument.Parse("{}").RootElement.Clone();
@@ -22,13 +32,15 @@ sealed class RemoteHub
     public MediaStore Media { get; } = new();
     public Func<SessionKey, SessionView?>? FindSession { get; set; }
     // Everything that changes the PC runs on the overlay's thread; set by the overlay.
-    public Func<RemoteClient, string, JsonElement, Task<JsonNode?>>? Actions { get; set; }
+    public Func<HubClient, string, JsonElement, Task<JsonNode?>>? Actions { get; set; }
     public event Action? ClientsChanged;
 
-    public int Count { get { lock (clients) return clients.Count; } }
-    public IReadOnlyList<string> Connected { get { lock (clients) return clients.Select(c => c.Device.Name).ToList(); } }
+    // phones only: the PC's own chat window isn't a connection to report
+    public int Count { get { lock (clients) return clients.Count(c => c.IsPhone); } }
+    public bool HasClients { get { lock (clients) return clients.Count > 0; } }
+    public IReadOnlyList<string> Connected { get { lock (clients) return clients.Where(c => c.IsPhone).Select(c => c.Device.Name).ToList(); } }
 
-    public void Add(RemoteClient client)
+    public void Add(HubClient client)
     {
         lock (clients) clients.Add(client);
         client.Send(new JsonObject
@@ -38,20 +50,21 @@ sealed class RemoteHub
         }.ToJsonString());
         if (state != null) client.Send(state);
         if (machine != null) client.Send(machine);
-        Log.Write($"remote: {client.Device.Name} connected");
+        if (client.IsPhone) Log.Write($"remote: {client.Device.Name} connected");
         ClientsChanged?.Invoke();
     }
 
-    public void Remove(RemoteClient client)
+    public void Remove(HubClient client)
     {
         lock (clients) clients.Remove(client);
-        Log.Write($"remote: {client.Device.Name} disconnected");
+        if (client.IsPhone) Log.Write($"remote: {client.Device.Name} disconnected");
         ClientsChanged?.Invoke();
     }
 
+    // when phone access goes off: the chat window stays
     public void CloseAll()
     {
-        lock (clients) foreach (var c in clients) c.Close();
+        lock (clients) foreach (var c in clients.Where(c => c.IsPhone)) c.Close();
     }
 
     // Drops a removed phone's live connection right away.
@@ -77,12 +90,12 @@ sealed class RemoteHub
     public void PublishEvent(JsonObject value) =>
         Broadcast(new JsonObject { ["t"] = "event", ["event"] = value }.ToJsonString(), _ => true);
 
-    void Broadcast(string json, Func<RemoteClient, bool> to)
+    void Broadcast(string json, Func<HubClient, bool> to)
     {
         lock (clients) foreach (var c in clients.Where(to)) c.Send(json);
     }
 
-    public async Task HandleAsync(RemoteClient client, string text)
+    public async Task HandleAsync(HubClient client, string text)
     {
         long id = 0;
         JsonNode? data = null;

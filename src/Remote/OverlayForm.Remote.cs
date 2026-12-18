@@ -34,20 +34,21 @@ sealed partial class OverlayForm
         remoteDevices = new RemoteDevices(Path.Combine(RemoteDir, "devices.json"));
         remoteDevices.Changed += () => Post(PublishRemote);
         loginVault = new LoginVault(claudeDir, Path.Combine(RemoteDir, "logins"));
+        // The hub serves the chat window as well as phones, so it lives whether or not phone access is on.
+        remoteHub = new RemoteHub
+        {
+            FindSession = key => monitor?.Latest.Sessions.FirstOrDefault(key.Matches),
+            Actions = RemoteAction,
+        };
+        remoteHub.ClientsChanged += () => Post(() => { PublishRemote(); Invalidate(); });
     }
 
     void StartRemote()
     {
-        if (remoteServer != null || remoteDevices == null) return;
+        if (remoteServer != null || remoteDevices == null || remoteHub == null) return;
         try
         {
             var cert = RemoteCert.LoadOrCreate(RemoteDir);
-            remoteHub = new RemoteHub
-            {
-                FindSession = key => monitor?.Latest.Sessions.FirstOrDefault(key.Matches),
-                Actions = RemoteAction,
-            };
-            remoteHub.ClientsChanged += () => Post(() => { PublishRemote(); Invalidate(); });
             remoteServer = new RemoteServer(cert, remoteDevices, remoteHub);
             if (settings.RemotePort == RemoteServer.OldDefaultPort)
             {
@@ -66,7 +67,6 @@ sealed partial class OverlayForm
             Log.Write("remote: could not start: " + ex.Message);
             remoteServer?.Dispose();
             remoteServer = null;
-            remoteHub = null;
             tray?.ShowBalloonTip(8000, "Phone access couldn't start", ex.Message, ToolTipIcon.None);
         }
     }
@@ -75,7 +75,6 @@ sealed partial class OverlayForm
     {
         remoteServer?.Dispose();
         remoteServer = null;
-        remoteHub = null;
     }
 
     void SetRemoteAccess(bool on)
@@ -102,7 +101,7 @@ sealed partial class OverlayForm
     // Every second from Housekeeping.
     void RemoteTick()
     {
-        if (remoteHub == null) return;
+        if (remoteHub == null || remoteServer == null) return;  // logins and machine stats are for phones
         if (ticks % 30 == 0) _ = Task.Run(CaptureLogins);
         if (remoteHub.Count > 0 && DateTime.UtcNow - machineSentAt >= TimeSpan.FromSeconds(5))
         {
@@ -129,7 +128,8 @@ sealed partial class OverlayForm
 
     void PublishRemote()
     {
-        if (remoteHub == null) return;
+        // nobody listening: skip building it; a client that joins gets a fresh one via ClientsChanged
+        if (remoteHub is not { HasClients: true }) return;
         try { remoteHub.PublishState(RemoteState()); }
         catch (Exception ex) { Log.Write("remote state: " + ex.GetType().Name + " " + ex.Message); }
     }
@@ -253,7 +253,7 @@ sealed partial class OverlayForm
 
     // ---- requests from the phone ----------------------------------------------------------------
 
-    Task<JsonNode?> RemoteAction(RemoteClient client, string action, JsonElement args)
+    Task<JsonNode?> RemoteAction(HubClient client, string action, JsonElement args)
     {
         var done = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Post(async () =>
@@ -320,7 +320,7 @@ sealed partial class OverlayForm
         return DialogReply(s, ReadDialog(s) ?? landed);
     }
 
-    async Task<JsonNode?> DoRemote(RemoteClient client, string action, JsonElement args)
+    async Task<JsonNode?> DoRemote(HubClient client, string action, JsonElement args)
     {
         var hub = remoteHub ?? throw new RemoteRefusal("Phone access is off.");
         string who = client.Device.Name;

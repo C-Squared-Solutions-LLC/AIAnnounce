@@ -13,7 +13,7 @@
     <RootNamespace>AIAnnounce</RootNamespace>
     <Product>AI Announce</Product>
     <AssemblyTitle>AI Announce</AssemblyTitle>
-    <Version>1.5.6</Version>
+    <Version>1.5.7</Version>
     <Company>C-Squared Solutions LLC</Company>
     <Authors>C-Squared Solutions LLC</Authors>
     <Copyright>Copyright (c) 2026 C-Squared Solutions LLC</Copyright>
@@ -22,6 +22,10 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ApplicationIcon>assets\AIAnnounce.ico</ApplicationIcon>
+    <!-- WebView2Loader.dll goes inside the single-file exe too, so the exe stays one file -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- no package .xml docs next to the exe (WebView2 ships three) -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +36,13 @@
   <ItemGroup>
     <!-- the phone pairing QR code -->
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- the chat window: Edge's engine, which ships with Windows 10 and 11 -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the chat window's page, served to WebView2 from inside the exe -->
+    <EmbeddedResource Include="src\Chat\web\*" LogicalName="chat/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
